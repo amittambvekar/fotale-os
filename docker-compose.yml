@@ -1,0 +1,32 @@
+services:
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    expose:
+      - "80"
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      - mongo
+    environment:
+      MONGO_URL: mongodb://mongo:27017
+      DB_NAME: fotale
+      JWT_SECRET: ${JWT_SECRET}
+      OWNER_NAME: ${OWNER_NAME:-Amit}
+      OWNER_MOBILE: ${OWNER_MOBILE}
+      OWNER_PASSWORD: ${OWNER_PASSWORD}
+    expose:
+      - "8000"
+
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - fotale-mongo:/data/db
+
+volumes:
+  fotale-mongo:
