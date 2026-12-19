@@ -16,12 +16,12 @@ export function InvoiceView({ o, b, s, legalName, isQuote, toolbar }) {
           <div>
             <BrandMark b={b} size={38} />
             {b.descriptor && <div className="label-caps" style={{ marginTop: 6 }}>{b.descriptor}</div>}
-            {b.tagline && <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', color: 'var(--stone)', marginTop: 2 }}>{b.tagline}</div>}
+            {b.tagline && <div style={{ fontFamily: b.id === 'delume' ? 'var(--display)' : 'var(--sans)', fontStyle: 'italic', color: 'var(--stone)', marginTop: 2 }}>{b.tagline}</div>}
             <div className="small muted" style={{ marginTop: 8 }}>{b.address}{b.phone ? ' · ' + b.phone : ''}{legalName ? <><br />A unit of {legalName}</> : ''}{s.gst_registered && s.gstin ? <><br />GSTIN {s.gstin}</> : ''}</div>
           </div>
           <div style={{ textAlign: 'right' }}>
             <div className="label-caps">{isQuote ? 'Quotation' : s.gst_registered ? 'Tax invoice' : 'Invoice'}</div>
-            <div style={{ fontFamily: 'var(--serif)', fontSize: 22 }}>{o.order_no}</div>
+            <div style={{ fontWeight: 700, letterSpacing: '-0.5px', fontSize: 22 }}>{o.order_no}</div>
             <div className="small muted">{fmtDate(o.order_date)}</div>
           </div>
         </div>
@@ -41,7 +41,7 @@ export function InvoiceView({ o, b, s, legalName, isQuote, toolbar }) {
             <div className="row between small muted"><span>CGST {s.gst_rate / 2}%</span><span>{inr(gst / 2)}</span></div>
             <div className="row between small muted"><span>SGST {s.gst_rate / 2}%</span><span>{inr(gst / 2)}</span></div>
           </>}
-          <div className="row between" style={{ fontFamily: 'var(--serif)', fontSize: 22, borderTop: '1px solid var(--line)', paddingTop: 8, marginTop: 6 }}><span>Total</span><span>{inr(o.total)}</span></div>
+          <div className="row between" style={{ fontWeight: 700, letterSpacing: '-0.5px', fontSize: 22, borderTop: '1px solid var(--line)', paddingTop: 8, marginTop: 6 }}><span>Total</span><span>{inr(o.total)}</span></div>
           {!isQuote && <>
             <div className="row between small"><span>Paid</span><span>{inr(o.paid)}</span></div>
             <div className="row between small" style={{ fontWeight: 600 }}><span>Balance</span><span>{inr(o.balance)}</span></div>
@@ -50,7 +50,7 @@ export function InvoiceView({ o, b, s, legalName, isQuote, toolbar }) {
         </div>
         {upi && o.balance > 0 && <p className="small" style={{ marginTop: 20 }}>Pay by UPI: <strong>{upi}</strong></p>}
         {o.notes && <p className="small muted">{o.notes}</p>}
-        <p className="small muted" style={{ marginTop: 30, textAlign: 'center', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>{b.id === 'delume' ? 'Thank you for letting us paint your moments in light.' : `Thank you for choosing ${b.name}.`}</p>
+        <p className="small muted" style={{ marginTop: 30, textAlign: 'center', fontFamily: b.id === 'delume' ? 'var(--display)' : 'var(--sans)', fontStyle: 'italic' }}>{b.id === 'delume' ? 'Thank you for letting us paint your moments in light.' : `Thank you for choosing ${b.name}.`}</p>
       </div>
     </div>
   )

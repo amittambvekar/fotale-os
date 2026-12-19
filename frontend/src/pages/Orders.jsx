@@ -194,7 +194,7 @@ function OrderFormInner() {
         </div>
         <Field label="Notes"><textarea value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
         <div className="row between">
-          <div><div className="small muted">Subtotal {inr(subtotal)}{f.discount > 0 ? ` − discount ${inr(f.discount)}` : ''}</div><div style={{ fontFamily: 'var(--serif)', fontSize: 24 }}>Total {inr(total)}</div></div>
+          <div><div className="small muted">Subtotal {inr(subtotal)}{f.discount > 0 ? ` − discount ${inr(f.discount)}` : ''}</div><div style={{ fontWeight: 700, letterSpacing: '-0.5px', fontSize: 24 }}>Total {inr(total)}</div></div>
           <button className="btn" onClick={save} disabled={busy}>{busy ? 'Saving…' : id ? 'Save changes' : 'Create quote'}</button>
         </div>
       </div>

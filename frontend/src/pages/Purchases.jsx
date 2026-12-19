@@ -127,7 +127,7 @@ function LinesEditor({ lines, setLines, forBill }) {
       ))}
       <div className="row between">
         <div className="row"><button type="button" className="btn ghost sm" onClick={() => add('stock')}>+ Stock line</button><button type="button" className="btn ghost sm" onClick={() => add('expense')}>+ Expense line</button></div>
-        <div style={{ textAlign: 'right' }}><div className="small muted">Taxable {inr(sum.taxable)} · GST {inr(sum.gst)}</div><div style={{ fontFamily: 'var(--serif)', fontSize: 22 }}>{inr(sum.total)}</div></div>
+        <div style={{ textAlign: 'right' }}><div className="small muted">Taxable {inr(sum.taxable)} · GST {inr(sum.gst)}</div><div style={{ fontWeight: 700, letterSpacing: '-0.5px', fontSize: 22 }}>{inr(sum.total)}</div></div>
       </div>
     </div>
   )
@@ -209,7 +209,7 @@ function BillDetail({ id, onClose, onChange }) {
         <thead><tr><th>Line</th><th className="num">Qty</th><th className="num">Rate</th><th className="num">GST</th><th className="num">Total</th></tr></thead>
         <tbody>{b.lines.map((l, i) => <tr key={i}><td>{l.description}<div className="small muted">{l.kind === 'stock' ? 'Central stock' : `${nameOf(l.brand)} · ${l.expense_category}`}</div></td><td className="num">{l.qty} {l.unit || ''}</td><td className="num">{inr(l.rate)}</td><td className="num">{l.gst_pct}%</td><td className="num">{inr(l.total)}</td></tr>)}</tbody>
       </table></div>
-      <div style={{ textAlign: 'right', margin: '8px 0 14px' }}><div className="small muted">Taxable {inr(b.taxable)} · GST {inr(b.gst)}</div><div style={{ fontFamily: 'var(--serif)', fontSize: 22 }}>{inr(b.total)}</div><div className="small">Paid {inr(b.paid)} · <strong>Balance {inr(b.balance)}</strong></div></div>
+      <div style={{ textAlign: 'right', margin: '8px 0 14px' }}><div className="small muted">Taxable {inr(b.taxable)} · GST {inr(b.gst)}</div><div style={{ fontWeight: 700, letterSpacing: '-0.5px', fontSize: 22 }}>{inr(b.total)}</div><div className="small">Paid {inr(b.paid)} · <strong>Balance {inr(b.balance)}</strong></div></div>
       <h3>Payments</h3>
       {b.payments.length === 0 ? <div className="small muted">No payments yet</div> : b.payments.map((p) => (
         <div key={p.id} className="list-item"><div className="grow">{inr(p.amount)} · {p.mode.toUpperCase()}<div className="small muted">{fmtDate(p.date)}{p.reference ? ' · ' + p.reference : ''} · by {p.by}</div></div>{user.role === 'owner' && <button className="btn danger sm" onClick={() => delPay(p)}>Delete</button>}</div>

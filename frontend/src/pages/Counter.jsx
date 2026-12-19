@@ -71,6 +71,8 @@ function CounterInner() {
       <div className="label-caps">{b.name}</div>
       <h1>Counter sale</h1>
       <p className="muted small">Walk-in sales are paid in full and closed instantly. Repeated 4x6 taps apply the bulk rate automatically.</p>
+      <div className="pos">
+      <div className="pos-left">
       {quick.length > 0 && (
         <div className="quick" style={{ marginBottom: 14 }}>
           {quick.flatMap((item) => item.variants.map((v) => (
@@ -85,7 +87,10 @@ function CounterInner() {
       <details className="card" open={!quick.length}><summary style={{ cursor: 'pointer', fontWeight: 600 }}>Add any other item</summary>
         <div style={{ marginTop: 12 }}><ItemPicker catalog={catalog} onAdd={(i) => setItems([...items, i])} /></div>
       </details>
+      </div>
+      <div className="pos-right" id="cart">
       <div className="card">
+        <div className="label-caps" style={{ marginBottom: 6 }}>Bill</div>
         <ItemsTable items={items} onRemove={(idx) => setItems(items.filter((_, i) => i !== idx))} />
       </div>
       <div className="card">
@@ -97,9 +102,9 @@ function CounterInner() {
         </div>
         {b.id !== 'delume' && studio && (
           <div className="card" style={{ background: 'var(--accent-soft)', border: 0 }}>
-            <label className="row" style={{ cursor: 'pointer', fontWeight: 600 }}>
+            <label className="check-row" style={{ fontWeight: 600 }}>
               <input type="checkbox" checked={lead.on} onChange={(e) => setLead({ ...lead, on: e.target.checked })} />
-              Interested in a delumé shoot? Send the lead to the studio
+              <span>Interested in a delumé shoot? Send the lead to the studio</span>
             </label>
             {lead.on && (
               <div className="grid g2 stack" style={{ marginTop: 10 }}>
@@ -110,10 +115,18 @@ function CounterInner() {
           </div>
         )}
         <div className="row between">
-          <div style={{ fontFamily: 'var(--serif)', fontSize: 28 }}>{inr(total)}</div>
+          <div style={{ fontWeight: 700, letterSpacing: '-0.5px', fontSize: 28 }}>{inr(total)}</div>
           <button className="btn accent" onClick={checkout} disabled={busy || !items.length}>{busy ? 'Saving…' : 'Take payment & close'}</button>
         </div>
       </div>
+      </div>
+      </div>
+      {items.length > 0 && (
+        <div className="cart-bar">
+          <span><strong>{items.reduce((n, i) => n + Number(i.qty), 0)}</strong> items · <strong>{inr(total)}</strong></span>
+          <button className="btn" onClick={() => document.getElementById('cart')?.scrollIntoView({ behavior: 'smooth' })}>Review & pay ↓</button>
+        </div>
+      )}
     </div>
   )
 }
@@ -127,7 +140,7 @@ function SaleDone({ done, b, onNext }) {
     <div style={{ maxWidth: 520, margin: '20px auto' }}>
       <div className="card" style={{ textAlign: 'center', padding: 26 }}>
         <div className="label-caps">{b.name} · sale complete</div>
-        <div style={{ fontFamily: 'var(--serif)', fontSize: 40, margin: '8px 0' }}>{inr(o.total)}</div>
+        <div style={{ fontWeight: 700, letterSpacing: '-0.5px', fontSize: 40, margin: '8px 0' }}>{inr(o.total)}</div>
         <div className="muted">{o.order_no} · paid by {(o.payments?.[0]?.mode || '').toUpperCase()}{done.lead ? ' · lead sent to delumé' : ''}</div>
         <div style={{ textAlign: 'left', marginTop: 18 }}>
           <Field label="Customer WhatsApp number"><input value={mobile} inputMode="numeric" onChange={(e) => setMobile(e.target.value)} placeholder="10-digit mobile" /></Field>
