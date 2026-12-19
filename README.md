@@ -34,6 +34,12 @@ or backend `uvicorn main:app --reload` (needs MongoDB) and frontend `npm run dev
 - Every catalog item, order, booking, enquiry and payment belongs to one outlet (`delume` or `photoplus`); orders can't mix outlets.
 - Separate invoice series (DL-…, PP-…), invoice branding, address, UPI and staff discount limit per outlet (Settings → Outlets).
 - Customers are shared; Photoplus counter can pass a shoot lead to delumé.
-- Expenses are per outlet or shared; shared costs are split by Settings → shared cost split.
-- Staff are assigned to one or both outlets (Team).
+- Each outlet keeps its own expenses and P&L; the owner also sees them side by side and consolidated.
+- Staff work at exactly one outlet. A "Central purchase" role sees only Purchases.
+
+## Central purchasing
+- Vendors, purchase orders, purchase bills (with GST), vendor payments and payables ageing — shared by both outlets.
+- Bill lines are either **stock** (into central stock at average cost) or **expense** (charged straight to the chosen outlet).
+- Stock reaches an outlet's P&L only when it is sent there ("Material consumed"), so nothing is counted twice.
+- Old shared expenses are split once by the old shared-cost percentage when this version first starts.
 - Catalog items used on past orders can only be archived; unused items can be deleted.

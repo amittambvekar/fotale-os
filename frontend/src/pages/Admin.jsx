@@ -172,14 +172,14 @@ export function Team() {
   const [list, load] = useApi('/users')
   const { brands, nameOf } = useBrand()
   const [edit, setEdit] = useState(null)
-  const R = { owner: 'Owner', frontdesk: 'Front desk', photographer: 'Photographer / videographer', editor: 'Editor / designer' }
+  const R = { owner: 'Owner', frontdesk: 'Front desk', photographer: 'Photographer / videographer', editor: 'Editor / designer', purchase: 'Central purchase' }
   return (
     <div>
       <div className="row between"><h1>Team</h1><button className="btn" onClick={() => setEdit({})}>+ Add member</button></div>
       <div className="card">
         {(list || []).map((u) => (
           <div key={u.id} className="list-item" style={{ cursor: 'pointer' }} onClick={() => setEdit(u)}>
-            <div className="grow"><div className="title">{u.name}</div><div className="small muted">{u.mobile} · {R[u.role]} · {u.role === 'owner' ? 'All outlets' : (u.brands || []).map(nameOf).join(' + ')}</div></div>
+            <div className="grow"><div className="title">{u.name}</div><div className="small muted">{u.mobile} · {R[u.role]} · {u.role === 'owner' ? 'All outlets' : u.role === 'purchase' ? 'Central' : nameOf((u.brands || [])[0])}</div></div>
             {!u.active && <span className="pill bad">Inactive</span>}
           </div>
         ))}
@@ -190,10 +190,10 @@ export function Team() {
 }
 
 function UserModal({ u, roles, brands, onClose, onDone }) {
-  const [f, setF] = useState({ name: '', mobile: '', role: 'frontdesk', active: true, brands: brands.map((b) => b.id), ...u, password: '' })
-  const toggle = (id) => setF({ ...f, brands: f.brands.includes(id) ? f.brands.filter((x) => x !== id) : [...f.brands, id] })
+  const [f, setF] = useState({ name: '', mobile: '', role: 'frontdesk', active: true, ...u, brands: (u.brands || []).slice(0, 1).length ? u.brands.slice(0, 1) : [brands[0]?.id], password: '' })
+  const central = ['owner', 'purchase'].includes(f.role)
   const save = async () => {
-    if (f.role !== 'owner' && !f.brands.length) return toast('Choose at least one outlet', true)
+    if (!central && f.brands.length !== 1) return toast('Choose the outlet', true)
     try {
       if (u.id) await api('/users/' + u.id, { method: 'PUT', body: f }); else await api('/users', { method: 'POST', body: f })
       toast('Saved'); onDone()
@@ -204,10 +204,10 @@ function UserModal({ u, roles, brands, onClose, onDone }) {
       <Field label="Name"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
       <Field label="Mobile (login)"><input value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} /></Field>
       <Field label="Role"><select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{Object.entries(roles).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-      {f.role !== 'owner' && <>
-        <div className="label-caps" style={{ marginBottom: 6 }}>Works at</div>
+      {central ? <p className="small muted">{f.role === 'owner' ? 'The owner sees both outlets.' : 'Central purchase works for both outlets but sees only Purchases — no sales or customers.'}</p> : <>
+        <div className="label-caps" style={{ marginBottom: 6 }}>Works at (one outlet only)</div>
         <div className="row" style={{ marginBottom: 12 }}>
-          {brands.map((b) => <label key={b.id} className="pill" style={{ cursor: 'pointer' }}><input type="checkbox" checked={f.brands.includes(b.id)} onChange={() => toggle(b.id)} /> {b.name}</label>)}
+          {brands.map((b) => <label key={b.id} className="pill" style={{ cursor: 'pointer' }}><input type="radio" name="outlet" checked={f.brands[0] === b.id} onChange={() => setF({ ...f, brands: [b.id] })} /> {b.name}</label>)}
         </div>
       </>}
       <Field label={u.id ? 'New password (leave blank to keep)' : 'Password (min 6 characters)'}><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
@@ -240,13 +240,11 @@ export function Settings() {
           <Field label="GSTIN"><input value={s.gstin} onChange={set('gstin')} /></Field>
         </div>
         <label className="row small" style={{ marginBottom: 10 }}><input type="checkbox" checked={s.gst_registered} onChange={set('gst_registered', 'check')} /> GST registered (prices include GST; invoice shows the split)</label>
-        <div className="grid g4">
+        <div className="grid g3">
           <Field label="GST rate %"><input type="number" value={s.gst_rate} onChange={set('gst_rate', 'num')} /></Field>
           <Field label="Advance to book %"><input type="number" value={s.advance_pct} onChange={set('advance_pct', 'num')} /></Field>
           <Field label="Free album revisions"><input type="number" value={s.free_revisions} onChange={set('free_revisions', 'num')} /></Field>
-          <Field label="Shared costs: delumé share %"><input type="number" min="0" max="100" value={s.shared_split_delume_pct} onChange={set('shared_split_delume_pct', 'num')} /></Field>
         </div>
-        <p className="small muted" style={{ marginTop: -4 }}>Shared costs (rent, salaries, bills) are split {s.shared_split_delume_pct}% delumé / {100 - s.shared_split_delume_pct}% Photoplus in each outlet's P&L.</p>
         <button className="btn" onClick={save}>Save settings</button>
       </div>
       <div className="card">
@@ -309,7 +307,8 @@ export function More() {
   const owner = user.role === 'owner'
   const links = [
     ...(money ? [['/enquiries', 'Enquiries'], ['/customers', 'Customers'], ['/expenses', 'Expenses']] : []),
-    ...(owner ? [['/pnl', 'Profit & loss'], ['/catalog', 'Catalog & prices'], ['/team', 'Team'], ['/settings', 'Settings']] : []),
+    ...(owner ? [['/pnl', 'Profit & loss'], ['/purchases', 'Purchases (central)'], ['/catalog', 'Catalog & prices'], ['/team', 'Team'], ['/settings', 'Settings']] : []),
+    ...(user.role === 'purchase' ? [['/purchases', 'Purchases']] : []),
   ]
   return (
     <div>

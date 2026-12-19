@@ -29,7 +29,9 @@ client: Any = None
 db: Any = None
 
 BRAND_IDS = [b["id"] for b in DEFAULT_BRANDS]
-ROLES = ["owner", "frontdesk", "photographer", "editor"]
+ROLES = ["owner", "frontdesk", "photographer", "editor", "purchase"]
+OUTLET_ROLES = ["frontdesk", "photographer", "editor"]  # each works at exactly one outlet
+OPS = ["owner", "frontdesk", "photographer", "editor"]  # everyone who works with orders
 STAFF_MONEY = ["owner", "frontdesk"]
 STAGES = ["quoted", "booked", "shoot_done", "selection", "editing", "design", "approval",
           "production", "ready", "delivered", "closed", "cancelled"]
@@ -120,10 +122,15 @@ async def current_user(cred: HTTPAuthorizationCredentials = Depends(bearer)):
     user = await db.users.find_one({"id": data["sub"], "active": True})
     if not user:
         raise HTTPException(401, "User not found")
-    user = clean(user)
-    if user["role"] == "owner" or not user.get("brands"):
-        user["brands"] = list(BRAND_IDS)
-    return user
+    return with_brands(clean(user))
+
+
+def with_brands(u):
+    if u["role"] in ("owner", "purchase"):
+        u["brands"] = list(BRAND_IDS)
+    else:
+        u["brands"] = [b for b in (u.get("brands") or []) if b in BRAND_IDS][:1] or ["delume"]
+    return u
 
 
 def roles(*allowed):
@@ -199,7 +206,22 @@ async def migrate():
         await db.catalog.update_one({"_id": it["_id"]}, {"$set": upd})
     for coll in ("orders", "bookings", "enquiries", "payments"):
         await db[coll].update_many({"brand": {"$exists": False}}, {"$set": {"brand": "delume"}})
+    s = await settings()
+    pct = float(s.get("shared_split_delume_pct", 50)) / 100
     await db.expenses.update_many({"brand": {"$exists": False}}, {"$set": {"brand": "shared"}})
+    async for e in db.expenses.find({"brand": "shared"}):  # outlets now keep separate books
+        for b, f in (("delume", pct), ("photoplus", 1 - pct)):
+            if round(e["amount"] * f, 2) > 0:
+                await db.expenses.insert_one({**{k: v for k, v in e.items() if k != "_id"}, "id": new_id(), "brand": b,
+                                              "amount": round(e["amount"] * f, 2),
+                                              "note": (e.get("note", "") + f" (split from shared {e['amount']:g})").strip()})
+        await db.expenses.delete_one({"_id": e["_id"]})
+    async for u in db.users.find({"role": {"$in": OUTLET_ROLES}}):
+        b = [x for x in (u.get("brands") or []) if x in BRAND_IDS]
+        if len(b) != 1:
+            await db.users.update_one({"_id": u["_id"]}, {"$set": {"brands": b[:1] or ["delume"]}})
+    if not await db.expense_categories.find_one({"name": "Material consumed"}):
+        await db.expense_categories.insert_one({"id": new_id(), "name": "Material consumed", "group": "direct"})
 
 
 async def next_order_no(brand):
@@ -226,10 +248,7 @@ async def login(body: LoginIn):
     user = await db.users.find_one({"mobile": body.mobile.strip(), "active": True})
     if not user or not check_pw(body.password, user.get("password_hash", "")):
         raise HTTPException(401, "Wrong mobile number or password")
-    u = clean(user)
-    if u["role"] == "owner" or not u.get("brands"):
-        u["brands"] = list(BRAND_IDS)
-    return {"token": make_token(user), "user": u}
+    return {"token": make_token(user), "user": with_brands(clean(user))}
 
 
 @app.get("/api/auth/me")
@@ -291,19 +310,20 @@ class UserIn(BaseModel):
 
 @app.get("/api/users")
 async def list_users(user=Depends(current_user)):
-    users = await find_all("users", sort=("name", 1))
-    for u in users:
-        if u["role"] == "owner" or not u.get("brands"):
-            u["brands"] = list(BRAND_IDS)
+    users = [with_brands(u) for u in await find_all("users", sort=("name", 1))]
     if user["role"] != "owner":
         users = [{"id": u["id"], "name": u["name"], "role": u["role"], "brands": u["brands"]}
                  for u in users if u.get("active")]
     return users
 
 
-def valid_brands(lst):
+def valid_brands(role, lst):
+    if role in ("owner", "purchase"):
+        return list(BRAND_IDS)
     b = [x for x in lst if x in BRAND_IDS]
-    return b or list(BRAND_IDS)
+    if len(b) != 1:
+        raise HTTPException(400, "Each staff member works at exactly one outlet — choose one")
+    return b
 
 
 @app.post("/api/users")
@@ -315,15 +335,17 @@ async def create_user(body: UserIn, user=Depends(roles("owner"))):
     if not body.password or len(body.password) < 6:
         raise HTTPException(400, "Password must be at least 6 characters")
     doc = {"id": new_id(), "name": body.name, "mobile": body.mobile, "role": body.role, "active": body.active,
-           "brands": valid_brands(body.brands), "password_hash": hash_pw(body.password), "created_at": now()}
+           "brands": valid_brands(body.role, body.brands), "password_hash": hash_pw(body.password), "created_at": now()}
     await db.users.insert_one(doc)
     return clean(doc)
 
 
 @app.put("/api/users/{uid}")
 async def update_user(uid: str, body: UserIn, user=Depends(roles("owner"))):
+    if body.role not in ROLES:
+        raise HTTPException(400, "Invalid role")
     upd = {"name": body.name, "mobile": body.mobile, "role": body.role, "active": body.active,
-           "brands": valid_brands(body.brands)}
+           "brands": valid_brands(body.role, body.brands)}
     if body.password:
         upd["password_hash"] = hash_pw(body.password)
     await db.users.update_one({"id": uid}, {"$set": upd})
@@ -378,7 +400,7 @@ async def item_used(cid):
 
 
 @app.get("/api/catalog")
-async def list_catalog(brand: str = "", archived: bool = False, user=Depends(current_user)):
+async def list_catalog(brand: str = "", archived: bool = False, user=Depends(roles(*OPS))):
     q: dict = {"brand": {"$in": brand_scope(user, brand)}}
     if not archived:
         q["active"] = True
@@ -636,7 +658,7 @@ async def validate_order(body: OrderIn, user, items, subtotal):
 
 @app.get("/api/orders")
 async def list_orders(stage: str = "", customer_id: str = "", q: str = "", brand: str = "",
-                      user=Depends(current_user)):
+                      user=Depends(roles(*OPS))):
     query: dict = {"brand": {"$in": brand_scope(user, brand)}}
     if stage == "active":
         query["stage"] = {"$nin": ["quoted", "closed", "cancelled", "delivered"]}
@@ -652,7 +674,7 @@ async def list_orders(stage: str = "", customer_id: str = "", q: str = "", brand
 
 
 @app.get("/api/orders/{oid}")
-async def get_order(oid: str, user=Depends(current_user)):
+async def get_order(oid: str, user=Depends(roles(*OPS))):
     o = await get_or_404("orders", oid)
     check_brand_access(user, o.get("brand", "delume"))
     o["payments"] = await find_all("payments", {"order_id": oid}, sort=("created_at", 1)) \
@@ -707,7 +729,7 @@ class StageIn(BaseModel):
 
 
 @app.post("/api/orders/{oid}/stage")
-async def move_stage(oid: str, body: StageIn, user=Depends(current_user)):
+async def move_stage(oid: str, body: StageIn, user=Depends(roles(*OPS))):
     if body.stage not in STAGES:
         raise HTTPException(400, "Unknown stage")
     o = await get_or_404("orders", oid)
@@ -808,7 +830,7 @@ async def check_clash(body, exclude=None):
 
 
 @app.get("/api/bookings")
-async def list_bookings(start: str = "", end: str = "", brand: str = "", user=Depends(current_user)):
+async def list_bookings(start: str = "", end: str = "", brand: str = "", user=Depends(roles(*OPS))):
     q: dict = {"brand": {"$in": brand_scope(user, brand)}}
     if start or end:
         q["date"] = date_range(start, end)
@@ -854,20 +876,19 @@ class ExpenseIn(BaseModel):
     mode: str = "cash"
     vendor: str = ""
     order_id: str = ""
-    brand: str = "shared"  # delume | photoplus | shared
+    brand: str = ""  # delume | photoplus — each outlet keeps its own expenses
     vertical: str = ""
     note: str = ""
 
 
 @app.get("/api/expense-categories")
-async def expense_categories(user=Depends(roles(*STAFF_MONEY))):
+async def expense_categories(user=Depends(roles(*STAFF_MONEY, "purchase"))):
     return await find_all("expense_categories", sort=("group", 1))
 
 
 @app.get("/api/expenses")
 async def list_expenses(start: str = "", end: str = "", brand: str = "", user=Depends(roles(*STAFF_MONEY))):
-    scope = brand_scope(user, brand)
-    q: dict = {"brand": {"$in": scope + ["shared"]}}
+    q: dict = {"brand": {"$in": brand_scope(user, brand)}}
     if start or end:
         q["date"] = date_range(start, end)
     return await find_all("expenses", q, sort=("date", -1), limit=1000)
@@ -879,8 +900,9 @@ async def create_expense(body: ExpenseIn, user=Depends(roles(*STAFF_MONEY))):
     if body.order_id:
         o = await get_or_404("orders", body.order_id)
         brand = o.get("brand", "delume")
-    if brand != "shared":
-        check_brand_access(user, brand)
+    if brand not in BRAND_IDS:
+        raise HTTPException(400, "Choose which outlet this expense belongs to")
+    check_brand_access(user, brand)
     cat = await db.expense_categories.find_one({"name": body.category})
     doc = {"id": new_id(), **body.model_dump(), "brand": brand, "date": body.date or today(),
            "group": (cat or {}).get("group", "operating"), "by": user["name"], "created_at": now()}
@@ -890,6 +912,9 @@ async def create_expense(body: ExpenseIn, user=Depends(roles(*STAFF_MONEY))):
 
 @app.delete("/api/expenses/{xid}")
 async def delete_expense(xid: str, user=Depends(roles("owner"))):
+    e = await get_or_404("expenses", xid)
+    if e.get("source") in ("bill", "stock_issue"):
+        raise HTTPException(409, "This cost comes from a purchase bill or stock issue — change it in Purchases.")
     await db.expenses.delete_one({"id": xid})
     return {"ok": True}
 
@@ -944,12 +969,9 @@ async def dashboard(month: str = "", brand: str = "", user=Depends(roles(*STAFF_
 
 async def pnl_data(start, end, scope):
     s = await settings()
-    split = {"delume": float(s.get("shared_split_delume_pct", 50)) / 100}
-    split["photoplus"] = 1 - split["delume"]
-    share = sum(split.get(b, 0) for b in scope)  # share of shared costs for this view
     sold = await find_all("orders", {"brand": {"$in": scope}, "order_date": {"$gte": start, "$lte": end},
                                      "stage": {"$nin": ["quoted", "cancelled"]}})
-    expenses = await find_all("expenses", {"brand": {"$in": scope + ["shared"]},
+    expenses = await find_all("expenses", {"brand": {"$in": scope},
                                            "date": {"$gte": start, "$lte": end}})
     gross_sales = sum(o["total"] for o in sold)
     gst_factor = (1 + float(s["gst_rate"]) / 100) if s.get("gst_registered") else 1
@@ -967,12 +989,10 @@ async def pnl_data(start, end, scope):
         v = o.get("vertical") or "Other"
         by_vertical[v] = by_vertical.get(v, 0) + o["total"] / gst_factor
         by_brand[o["brand"]] = by_brand.get(o["brand"], 0) + o["total"] / gst_factor
-    direct_total = op_total = shared_total = 0.0
+    direct_total = op_total = 0.0
     by_exp: dict = {}
     for e in expenses:
-        amt = e["amount"] * (share if e.get("brand") == "shared" else 1)
-        if e.get("brand") == "shared":
-            shared_total += amt
+        amt = e["amount"]
         if e.get("group") == "direct":
             direct_total += amt
         else:
@@ -985,8 +1005,7 @@ async def pnl_data(start, end, scope):
         "start": start, "end": end, "brands": scope, "gross_sales": r(gross_sales),
         "gst": r(gross_sales - revenue), "revenue": r(revenue), "direct_costs": r(direct_total),
         "gross_profit": r(gross), "gross_margin": r(gross / revenue * 100) if revenue else 0,
-        "operating_expenses": r(op_total), "shared_costs_included": r(shared_total),
-        "shared_share_pct": r(share * 100), "net_profit": r(net),
+        "operating_expenses": r(op_total), "net_profit": r(net),
         "net_margin": r(net / revenue * 100) if revenue else 0,
         "revenue_by_type": {k: r(v) for k, v in by_type.items()},
         "revenue_by_vertical": {k: r(v) for k, v in by_vertical.items()},
@@ -1015,3 +1034,461 @@ async def order_profit(month: str = "", brand: str = "", user=Depends(roles("own
                     "customer_name": o["customer_name"], "vertical": o.get("vertical"), "total": o["total"],
                     "costs": round(costs, 2), "profit": round(o["total"] - costs, 2)})
     return sorted(out, key=lambda x: -x["profit"])
+
+
+# =====================================================================
+# Central purchasing: vendors, stock, purchase orders, bills, payments
+# ---------------------------------------------------------------------
+# Buying is central (one place for both outlets). Costs reach an outlet's
+# books in exactly one of two ways, so nothing is counted twice:
+#   * expense lines on a bill (lab charges, freelancers, rent…) are charged
+#     to the outlet chosen on the line when the bill is saved;
+#   * stock lines (frames, paper, album covers…) go into central stock at
+#     cost, and become an outlet expense only when issued to that outlet.
+# =====================================================================
+PURCHASERS = ["owner", "purchase"]
+
+
+async def next_no(counter, prefix):
+    c = await db.counters.find_one_and_update({"id": counter}, {"$inc": {"seq": 1}}, upsert=True,
+                                              return_document=True)
+    return f"{prefix}-{c['seq']:04d}"
+
+
+async def cost_basis(line_total, taxable):
+    """Cost booked to stock/expenses: excl. GST when GST credit can be claimed."""
+    s = await settings()
+    return taxable if s.get("gst_registered") else line_total
+
+
+# ---------- vendors ----------
+class VendorIn(BaseModel):
+    name: str
+    category: str = ""
+    phone: str = ""
+    gstin: str = ""
+    address: str = ""
+    payment_terms_days: int = 0
+    notes: str = ""
+    active: bool = True
+
+
+@app.get("/api/vendors")
+async def list_vendors(user=Depends(roles(*PURCHASERS))):
+    vendors = await find_all("vendors", sort=("name", 1))
+    for v in vendors:
+        bills = await find_all("purchase_bills", {"vendor_id": v["id"], "status": {"$ne": "cancelled"}})
+        v["outstanding"] = round(sum(b["balance"] for b in bills), 2)
+        v["purchases"] = round(sum(b["total"] for b in bills), 2)
+    return vendors
+
+
+@app.post("/api/vendors")
+async def create_vendor(body: VendorIn, user=Depends(roles(*PURCHASERS))):
+    if await db.vendors.find_one({"name": body.name}):
+        raise HTTPException(400, "A vendor with this name already exists")
+    doc = {"id": new_id(), **body.model_dump(), "created_at": now()}
+    await db.vendors.insert_one(doc)
+    return clean(doc)
+
+
+@app.put("/api/vendors/{vid}")
+async def update_vendor(vid: str, body: VendorIn, user=Depends(roles(*PURCHASERS))):
+    await get_or_404("vendors", vid)
+    await db.vendors.update_one({"id": vid}, {"$set": body.model_dump()})
+    return await get_or_404("vendors", vid)
+
+
+@app.delete("/api/vendors/{vid}")
+async def delete_vendor(vid: str, user=Depends(roles("owner"))):
+    if await db.purchase_bills.count_documents({"vendor_id": vid}) or \
+            await db.purchase_orders.count_documents({"vendor_id": vid}):
+        raise HTTPException(409, "This vendor has bills or orders — mark them inactive instead.")
+    await db.vendors.delete_one({"id": vid})
+    return {"ok": True}
+
+
+# ---------- stock ----------
+class StockItemIn(BaseModel):
+    name: str
+    unit: str = "piece"
+    category: str = ""
+    reorder_level: float = 0
+    active: bool = True
+
+
+@app.get("/api/stock")
+async def list_stock(user=Depends(roles(*PURCHASERS))):
+    items = await find_all("stock_items", sort=("name", 1), limit=2000)
+    for i in items:
+        i["value"] = round(i.get("qty", 0) * i.get("avg_cost", 0), 2)
+        i["low"] = i.get("reorder_level", 0) > 0 and i.get("qty", 0) <= i["reorder_level"]
+    return items
+
+
+@app.post("/api/stock")
+async def create_stock_item(body: StockItemIn, user=Depends(roles(*PURCHASERS))):
+    if await db.stock_items.find_one({"name": body.name}):
+        raise HTTPException(400, "A stock item with this name already exists")
+    doc = {"id": new_id(), **body.model_dump(), "qty": 0.0, "avg_cost": 0.0, "created_at": now()}
+    await db.stock_items.insert_one(doc)
+    return clean(doc)
+
+
+@app.put("/api/stock/{sid}")
+async def update_stock_item(sid: str, body: StockItemIn, user=Depends(roles(*PURCHASERS))):
+    await get_or_404("stock_items", sid)
+    await db.stock_items.update_one({"id": sid}, {"$set": body.model_dump()})
+    return await get_or_404("stock_items", sid)
+
+
+@app.get("/api/stock/{sid}/moves")
+async def stock_moves(sid: str, user=Depends(roles(*PURCHASERS))):
+    return await find_all("stock_moves", {"item_id": sid}, sort=("created_at", -1), limit=300)
+
+
+async def stock_in(item_id, qty, unit_cost, ref_type, ref_id, note, user):
+    it = await get_or_404("stock_items", item_id)
+    old_q, old_c = float(it.get("qty", 0)), float(it.get("avg_cost", 0))
+    new_q = old_q + qty
+    avg = ((max(old_q, 0) * old_c) + qty * unit_cost) / new_q if new_q > 0 else unit_cost
+    await db.stock_items.update_one({"id": item_id}, {"$set": {"qty": round(new_q, 3), "avg_cost": round(avg, 4)}})
+    await db.stock_moves.insert_one({"id": new_id(), "item_id": item_id, "item_name": it["name"], "type": "in",
+                                     "qty": qty, "rate": round(unit_cost, 4), "value": round(qty * unit_cost, 2),
+                                     "ref_type": ref_type, "ref_id": ref_id, "note": note, "date": today(),
+                                     "by": user["name"], "created_at": now()})
+
+
+async def stock_out(item_id, qty, ref_type, ref_id, note, user, brand="", mtype="issue"):
+    it = await get_or_404("stock_items", item_id)
+    if qty > float(it.get("qty", 0)) + 1e-9:
+        raise HTTPException(400, f"Only {it.get('qty', 0):g} {it.get('unit', '')} of {it['name']} in stock")
+    rate = float(it.get("avg_cost", 0))
+    await db.stock_items.update_one({"id": item_id}, {"$set": {"qty": round(float(it["qty"]) - qty, 3)}})
+    await db.stock_moves.insert_one({"id": new_id(), "item_id": item_id, "item_name": it["name"], "type": mtype,
+                                     "qty": -qty, "rate": round(rate, 4), "value": round(-qty * rate, 2),
+                                     "brand": brand, "ref_type": ref_type, "ref_id": ref_id, "note": note,
+                                     "date": today(), "by": user["name"], "created_at": now()})
+    return it, rate
+
+
+class IssueIn(BaseModel):
+    item_id: str
+    qty: float
+    brand: str
+    order_id: str = ""
+    note: str = ""
+    date: str = ""
+
+
+@app.post("/api/stock/issue")
+async def issue_stock(body: IssueIn, user=Depends(roles(*PURCHASERS))):
+    """Send stock from the central store to an outlet: its cost becomes that outlet's expense."""
+    if body.qty <= 0:
+        raise HTTPException(400, "Quantity must be more than zero")
+    await get_brand(body.brand)
+    if body.order_id:
+        o = await get_or_404("orders", body.order_id)
+        if o.get("brand") != body.brand:
+            raise HTTPException(400, "That order belongs to the other outlet")
+    issue_id = new_id()
+    it, rate = await stock_out(body.item_id, body.qty, "issue", issue_id, body.note, user, body.brand)
+    amount = round(body.qty * rate, 2)
+    await db.expenses.insert_one({
+        "id": new_id(), "date": body.date or today(), "category": "Material consumed", "group": "direct",
+        "amount": amount, "mode": "stock", "vendor": "Central store", "order_id": body.order_id,
+        "brand": body.brand, "vertical": "", "note": f"{body.qty:g} {it.get('unit', '')} {it['name']}"
+        + (f" · {body.note}" if body.note else ""), "source": "stock_issue", "source_id": issue_id,
+        "by": user["name"], "created_at": now()})
+    return {"ok": True, "amount": amount}
+
+
+class AdjustIn(BaseModel):
+    item_id: str
+    qty: float  # + found / - damaged or lost
+    reason: str
+
+
+@app.post("/api/stock/adjust")
+async def adjust_stock(body: AdjustIn, user=Depends(roles("owner"))):
+    if not body.reason:
+        raise HTTPException(400, "Give a reason for the adjustment")
+    if body.qty > 0:
+        it = await get_or_404("stock_items", body.item_id)
+        await stock_in(body.item_id, body.qty, float(it.get("avg_cost", 0)), "adjust", "", body.reason, user)
+    elif body.qty < 0:
+        await stock_out(body.item_id, -body.qty, "adjust", "", body.reason, user, mtype="adjust")
+    return {"ok": True}
+
+
+# ---------- purchase lines (shared by orders and bills) ----------
+class PurchaseLine(BaseModel):
+    kind: str = "stock"  # stock | expense
+    item_id: str = ""
+    description: str = ""
+    qty: float = 1
+    rate: float = 0
+    gst_pct: float = 0
+    brand: str = ""  # outlet, for expense lines
+    expense_category: str = ""
+    order_id: str = ""
+
+
+async def price_lines(lines: List[PurchaseLine], for_bill=False):
+    out, taxable_t, gst_t = [], 0.0, 0.0
+    if not lines:
+        raise HTTPException(400, "Add at least one line")
+    for ln in lines:
+        d = ln.model_dump()
+        if d["kind"] not in ("stock", "expense"):
+            raise HTTPException(400, "Line type must be stock or expense")
+        if d["qty"] <= 0:
+            raise HTTPException(400, "Quantity must be more than zero")
+        if d["kind"] == "stock":
+            it = await get_or_404("stock_items", d["item_id"]) if d["item_id"] else None
+            if not it:
+                raise HTTPException(400, "Choose a stock item for every stock line")
+            d["description"] = d["description"] or it["name"]
+            d["unit"] = it.get("unit", "")
+            d["brand"] = ""
+        else:
+            if not d["description"]:
+                raise HTTPException(400, "Describe every expense line")
+            if for_bill and d["brand"] not in BRAND_IDS:
+                raise HTTPException(400, f"Choose the outlet for \"{d['description']}\"")
+            if for_bill and not d["expense_category"]:
+                raise HTTPException(400, f"Choose the expense category for \"{d['description']}\"")
+        d["taxable"] = round(d["qty"] * d["rate"], 2)
+        d["gst"] = round(d["taxable"] * d["gst_pct"] / 100, 2)
+        d["total"] = round(d["taxable"] + d["gst"], 2)
+        taxable_t += d["taxable"]
+        gst_t += d["gst"]
+        out.append(d)
+    return out, round(taxable_t, 2), round(gst_t, 2), round(taxable_t + gst_t, 2)
+
+
+# ---------- purchase orders ----------
+class POIn(BaseModel):
+    vendor_id: str
+    date: str = ""
+    expected_date: str = ""
+    lines: List[PurchaseLine]
+    notes: str = ""
+
+
+@app.get("/api/purchase-orders")
+async def list_pos(status: str = "", user=Depends(roles(*PURCHASERS))):
+    q = {"status": status} if status else {}
+    return await find_all("purchase_orders", q, sort=("created_at", -1), limit=500)
+
+
+@app.get("/api/purchase-orders/{pid}")
+async def get_po(pid: str, user=Depends(roles(*PURCHASERS))):
+    return await get_or_404("purchase_orders", pid)
+
+
+@app.post("/api/purchase-orders")
+async def create_po(body: POIn, user=Depends(roles(*PURCHASERS))):
+    v = await get_or_404("vendors", body.vendor_id)
+    lines, taxable, gst, total = await price_lines(body.lines)
+    doc = {"id": new_id(), "po_no": await next_no("po", "PO"), "vendor_id": v["id"], "vendor_name": v["name"],
+           "date": body.date or today(), "expected_date": body.expected_date, "lines": lines, "taxable": taxable,
+           "gst": gst, "total": total, "status": "draft", "notes": body.notes, "bill_id": "",
+           "by": user["name"], "created_at": now()}
+    await db.purchase_orders.insert_one(doc)
+    return clean(doc)
+
+
+@app.put("/api/purchase-orders/{pid}")
+async def update_po(pid: str, body: POIn, user=Depends(roles(*PURCHASERS))):
+    po = await get_or_404("purchase_orders", pid)
+    if po["status"] in ("billed", "cancelled"):
+        raise HTTPException(400, "This order is already billed or cancelled")
+    v = await get_or_404("vendors", body.vendor_id)
+    lines, taxable, gst, total = await price_lines(body.lines)
+    await db.purchase_orders.update_one({"id": pid}, {"$set": {
+        "vendor_id": v["id"], "vendor_name": v["name"], "date": body.date or po["date"],
+        "expected_date": body.expected_date, "lines": lines, "taxable": taxable, "gst": gst, "total": total,
+        "notes": body.notes}})
+    return await get_or_404("purchase_orders", pid)
+
+
+class POStatusIn(BaseModel):
+    status: str
+
+
+@app.post("/api/purchase-orders/{pid}/status")
+async def po_status(pid: str, body: POStatusIn, user=Depends(roles(*PURCHASERS))):
+    po = await get_or_404("purchase_orders", pid)
+    if body.status not in ("draft", "ordered", "cancelled"):
+        raise HTTPException(400, "Status can be draft, ordered or cancelled — convert to a bill to receive it")
+    if po["status"] == "billed":
+        raise HTTPException(400, "This order is already billed")
+    await db.purchase_orders.update_one({"id": pid}, {"$set": {"status": body.status}})
+    return await get_or_404("purchase_orders", pid)
+
+
+# ---------- purchase bills ----------
+class BillIn(BaseModel):
+    vendor_id: str
+    bill_no: str = ""
+    date: str = ""
+    due_date: str = ""
+    po_id: str = ""
+    lines: List[PurchaseLine]
+    notes: str = ""
+
+
+@app.get("/api/purchase-bills")
+async def list_bills(status: str = "", vendor_id: str = "", start: str = "", end: str = "",
+                     user=Depends(roles(*PURCHASERS))):
+    q: dict = {}
+    if status == "unpaid":
+        q["balance"] = {"$gt": 0}
+        q["status"] = {"$ne": "cancelled"}
+    elif status:
+        q["status"] = status
+    if vendor_id:
+        q["vendor_id"] = vendor_id
+    if start or end:
+        q["date"] = date_range(start, end)
+    return await find_all("purchase_bills", q, sort=("date", -1), limit=1000)
+
+
+@app.get("/api/purchase-bills/{bid}")
+async def get_bill(bid: str, user=Depends(roles(*PURCHASERS))):
+    b = await get_or_404("purchase_bills", bid)
+    b["payments"] = await find_all("vendor_payments", {"bill_id": bid}, sort=("created_at", 1))
+    return b
+
+
+@app.post("/api/purchase-bills")
+async def create_bill(body: BillIn, user=Depends(roles(*PURCHASERS))):
+    v = await get_or_404("vendors", body.vendor_id)
+    po = await get_or_404("purchase_orders", body.po_id) if body.po_id else None
+    if po and po["status"] in ("billed", "cancelled"):
+        raise HTTPException(400, "That purchase order is already billed or cancelled")
+    lines, taxable, gst, total = await price_lines(body.lines, for_bill=True)
+    d = body.date or today()
+    due = body.due_date or (date.fromisoformat(d) + timedelta(days=int(v.get("payment_terms_days") or 0))).isoformat()
+    bid = new_id()
+    doc = {"id": bid, "ref_no": await next_no("bill", "PB"), "bill_no": body.bill_no, "vendor_id": v["id"],
+           "vendor_name": v["name"], "date": d, "due_date": due, "po_id": body.po_id, "lines": lines,
+           "taxable": taxable, "gst": gst, "total": total, "paid": 0.0, "balance": total, "status": "unpaid",
+           "notes": body.notes, "by": user["name"], "created_at": now()}
+    # book the effects: stock in, outlet expenses
+    for ln in lines:
+        cost = await cost_basis(ln["total"], ln["taxable"])
+        if ln["kind"] == "stock":
+            await stock_in(ln["item_id"], ln["qty"], cost / ln["qty"], "bill", bid, f"{v['name']} {body.bill_no}".strip(), user)
+        else:
+            cat = await db.expense_categories.find_one({"name": ln["expense_category"]})
+            await db.expenses.insert_one({
+                "id": new_id(), "date": d, "category": ln["expense_category"],
+                "group": (cat or {}).get("group", "operating"), "amount": round(cost, 2), "mode": "credit",
+                "vendor": v["name"], "order_id": ln.get("order_id", ""), "brand": ln["brand"], "vertical": "",
+                "note": ln["description"] + (f" · bill {body.bill_no}" if body.bill_no else ""),
+                "source": "bill", "source_id": bid, "by": user["name"], "created_at": now()})
+    await db.purchase_bills.insert_one(doc)
+    if po:
+        await db.purchase_orders.update_one({"id": po["id"]}, {"$set": {"status": "billed", "bill_id": bid}})
+    return await get_bill(bid, user)
+
+
+@app.delete("/api/purchase-bills/{bid}")
+async def delete_bill(bid: str, user=Depends(roles("owner"))):
+    """Reverse a bill entered by mistake: removes its stock and outlet expenses."""
+    b = await get_or_404("purchase_bills", bid)
+    if b["paid"] > 0:
+        raise HTTPException(409, "This bill has payments — delete those first")
+    for ln in b["lines"]:
+        if ln["kind"] == "stock":
+            it = await get_or_404("stock_items", ln["item_id"])
+            if float(it.get("qty", 0)) + 1e-9 < ln["qty"]:
+                raise HTTPException(409, f"{it['name']} from this bill has already been issued — "
+                                         "adjust stock instead of deleting the bill")
+    for ln in b["lines"]:
+        if ln["kind"] == "stock":
+            await stock_out(ln["item_id"], ln["qty"], "bill_reversal", bid, "Bill deleted", user, mtype="adjust")
+    await db.expenses.delete_many({"source": "bill", "source_id": bid})
+    if b.get("po_id"):
+        await db.purchase_orders.update_one({"id": b["po_id"]}, {"$set": {"status": "ordered", "bill_id": ""}})
+    await db.purchase_bills.delete_one({"id": bid})
+    return {"ok": True}
+
+
+# ---------- vendor payments ----------
+class VendorPaymentIn(BaseModel):
+    bill_id: str
+    amount: float
+    mode: str = "bank"
+    date: str = ""
+    reference: str = ""
+
+
+@app.post("/api/vendor-payments")
+async def pay_vendor(body: VendorPaymentIn, user=Depends(roles(*PURCHASERS))):
+    b = await get_or_404("purchase_bills", body.bill_id)
+    if body.amount <= 0:
+        raise HTTPException(400, "Amount must be more than zero")
+    if body.amount > b["balance"] + 0.01:
+        raise HTTPException(400, f"Only ₹{b['balance']:,.2f} is due on this bill")
+    doc = {"id": new_id(), "bill_id": b["id"], "bill_ref": b["ref_no"], "vendor_id": b["vendor_id"],
+           "vendor_name": b["vendor_name"], "amount": round(body.amount, 2), "mode": body.mode,
+           "date": body.date or today(), "reference": body.reference, "by": user["name"], "created_at": now()}
+    await db.vendor_payments.insert_one(doc)
+    paid = round(b["paid"] + body.amount, 2)
+    bal = round(b["total"] - paid, 2)
+    await db.purchase_bills.update_one({"id": b["id"]}, {"$set": {
+        "paid": paid, "balance": bal, "status": "paid" if bal <= 0.01 else "part paid"}})
+    return clean(doc)
+
+
+@app.delete("/api/vendor-payments/{pid}")
+async def delete_vendor_payment(pid: str, user=Depends(roles("owner"))):
+    p = await get_or_404("vendor_payments", pid)
+    b = await get_or_404("purchase_bills", p["bill_id"])
+    paid = round(b["paid"] - p["amount"], 2)
+    bal = round(b["total"] - paid, 2)
+    await db.purchase_bills.update_one({"id": b["id"]}, {"$set": {
+        "paid": paid, "balance": bal, "status": "unpaid" if paid <= 0 else "part paid"}})
+    await db.vendor_payments.delete_one({"id": pid})
+    return {"ok": True}
+
+
+# ---------- purchase overview ----------
+@app.get("/api/purchases/summary")
+async def purchases_summary(month: str = "", user=Depends(roles(*PURCHASERS))):
+    start, end = month_range(month)
+    t = today()
+    open_bills = await find_all("purchase_bills", {"balance": {"$gt": 0}, "status": {"$ne": "cancelled"}})
+    ageing = {"not_due": 0.0, "0_30": 0.0, "31_60": 0.0, "60_plus": 0.0}
+    by_vendor: dict = {}
+    for b in open_bills:
+        days = (date.fromisoformat(t) - date.fromisoformat(b["due_date"] or b["date"])).days
+        k = "not_due" if days <= 0 else "0_30" if days <= 30 else "31_60" if days <= 60 else "60_plus"
+        ageing[k] += b["balance"]
+        v = by_vendor.setdefault(b["vendor_id"], {"vendor_id": b["vendor_id"], "vendor_name": b["vendor_name"],
+                                                  "outstanding": 0.0, "overdue": 0.0, "bills": 0})
+        v["outstanding"] += b["balance"]
+        v["bills"] += 1
+        if days > 0:
+            v["overdue"] += b["balance"]
+    month_bills = await find_all("purchase_bills", {"date": {"$gte": start, "$lte": end}})
+    issues = await find_all("stock_moves", {"type": "issue", "date": {"$gte": start, "$lte": end}})
+    issued_by_brand: dict = {}
+    for m in issues:
+        issued_by_brand[m.get("brand", "")] = issued_by_brand.get(m.get("brand", ""), 0) + -m["value"]
+    stock = await list_stock(user)
+    r = lambda x: round(x, 2)
+    return {
+        "month": start[:7], "payables": r(sum(b["balance"] for b in open_bills)),
+        "ageing": {k: r(v) for k, v in ageing.items()},
+        "by_vendor": sorted([{**v, "outstanding": r(v["outstanding"]), "overdue": r(v["overdue"])}
+                             for v in by_vendor.values()], key=lambda x: -x["outstanding"]),
+        "purchases_month": r(sum(b["total"] for b in month_bills)),
+        "gst_input_month": r(sum(b["gst"] for b in month_bills)),
+        "stock_value": r(sum(i["value"] for i in stock)),
+        "low_stock": [i for i in stock if i["low"] and i.get("active", True)],
+        "issued_by_brand": {k: r(v) for k, v in issued_by_brand.items()},
+    }

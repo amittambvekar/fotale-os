@@ -39,7 +39,7 @@ export function Toaster() {
 }
 export const toast = (msg, err = false) => toastFn && toastFn(msg, err)
 
-export const inr = (n) => '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN')
+export const inr = (n) => { const v = Math.round(Number(n || 0)); return (v < 0 ? '−₹' : '₹') + Math.abs(v).toLocaleString('en-IN') }
 export const todayStr = () => new Date().toLocaleDateString('en-CA')
 export const monthStr = () => todayStr().slice(0, 7)
 export const fmtDate = (d) => {
@@ -115,10 +115,10 @@ export function waLink(mobile, text) {
   return `https://wa.me/${num}?text=${encodeURIComponent(text)}`
 }
 
-export function Modal({ title, onClose, children }) {
+export function Modal({ title, onClose, children, wide }) {
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal" style={wide ? { maxWidth: 820 } : undefined} onClick={(e) => e.stopPropagation()}>
         <div className="row between" style={{ marginBottom: 12 }}>
           <h2 style={{ margin: 0 }}>{title}</h2>
           <button className="btn ghost sm" onClick={onClose}>Close</button>

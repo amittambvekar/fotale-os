@@ -9,6 +9,7 @@ import { Enquiries, Customers, CustomerDetail } from './pages/Crm.jsx'
 import { Expenses, Pnl } from './pages/Money.jsx'
 import { Catalog, Team, Settings, More } from './pages/Admin.jsx'
 import PrintOrder from './pages/Print.jsx'
+import Purchases from './pages/Purchases.jsx'
 
 const money = ['owner', 'frontdesk']
 
@@ -63,22 +64,23 @@ function BrandSwitcher({ brands, brand, setBrand, allowAll }) {
 function Shell({ user, logout, brands, brand, setBrand, children }) {
   const isMoney = money.includes(user.role)
   const isOwner = user.role === 'owner'
+  const isBuyer = user.role === 'purchase'
   const current = brands.find((b) => b.id === brand)
-  const side = [
+  const side = isBuyer ? [['/purchases', 'Purchases']] : [
     ...(isMoney ? [['/', 'Dashboard'], ['/counter', 'Counter sale']] : []),
     ['/orders', 'Orders'], ['/calendar', 'Calendar'],
     ...(isMoney ? [['/enquiries', 'Enquiries'], ['/customers', 'Customers'], ['/expenses', 'Expenses']] : []),
-    ...(isOwner ? [['/pnl', 'P&L'], ['/catalog', 'Catalog'], ['/team', 'Team'], ['/settings', 'Settings']] : []),
+    ...(isOwner ? [['/pnl', 'P&L'], ['/purchases', 'Purchases · central'], ['/catalog', 'Catalog'], ['/team', 'Team'], ['/settings', 'Settings']] : []),
   ]
-  const bottom = isMoney
+  const bottom = isBuyer ? [['/purchases', '▦', 'Purchases'], ['/more', '≡', 'More']] : isMoney
     ? [['/', '◐', 'Home'], ['/orders', '▤', 'Orders'], ['/counter', '＋', 'Counter'], ['/calendar', '◷', 'Calendar'], ['/more', '≡', 'More']]
     : [['/orders', '▤', 'Orders'], ['/calendar', '◷', 'Calendar'], ['/more', '≡', 'More']]
-  const switcher = <BrandSwitcher brands={brands} brand={brand} setBrand={setBrand} allowAll={brands.length > 1} />
+  const switcher = isBuyer ? null : <BrandSwitcher brands={brands} brand={brand} setBrand={setBrand} allowAll={brands.length > 1} />
   return (
     <div className="app">
       <aside className="sidebar">
         <div style={{ padding: '0 10px 4px', minHeight: 44 }}><BrandMark b={current} size={32} /></div>
-        <div className="brand-tag">{current ? current.tagline : 'delumé · Photoplus'}</div>
+        <div className="brand-tag">{isBuyer ? 'Central purchasing' : current ? current.tagline : 'delumé · Photoplus'}</div>
         <div style={{ padding: '0 6px 12px' }}>{switcher}</div>
         <nav className="nav">
           {side.map(([to, l]) => <NavLink key={to} to={to} end={to === '/'}>{l}</NavLink>)}
@@ -110,7 +112,8 @@ export default function App() {
   }, [])
   const loadBrands = () => api('/brands').then((bs) => {
     setBrands(bs)
-    if (brand !== 'all' && !bs.find((b) => b.id === brand) && bs[0]) setBrand(bs[0].id)
+    if (bs.length === 1 && brand !== bs[0].id) setBrand(bs[0].id) // staff work at one outlet only
+    else if (brand !== 'all' && !bs.find((b) => b.id === brand) && bs[0]) setBrand(bs[0].id)
   })
   useEffect(() => { if (user) loadBrands() }, [user])
   const setBrand = (b) => { localStorage.setItem('brand', b); setBrandState(b) }
@@ -127,6 +130,18 @@ export default function App() {
   }
   const isMoney = money.includes(user.role)
   const isOwner = user.role === 'owner'
+  if (user.role === 'purchase') return (
+    <AuthCtx.Provider value={ctx}>
+      <Shell user={user} logout={logout} brands={brands} brand={brand} setBrand={setBrand}>
+        <Routes>
+          <Route path="/purchases" element={<Purchases />} />
+          <Route path="/more" element={<More />} />
+          <Route path="*" element={<Navigate to="/purchases" />} />
+        </Routes>
+      </Shell>
+      <Toaster />
+    </AuthCtx.Provider>
+  )
   return (
     <AuthCtx.Provider value={ctx}>
       <Shell user={user} logout={logout} brands={brands} brand={brand} setBrand={setBrand}>
@@ -147,6 +162,7 @@ export default function App() {
           </>}
           {isOwner && <>
             <Route path="/pnl" element={<Pnl />} />
+            <Route path="/purchases" element={<Purchases />} />
             <Route path="/catalog" element={<Catalog />} />
             <Route path="/team" element={<Team />} />
             <Route path="/settings" element={<Settings />} />

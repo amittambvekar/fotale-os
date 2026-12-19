@@ -101,6 +101,7 @@ EXPENSE_CATEGORIES = [
     {"name": "Shoot travel", "group": "direct"},
     {"name": "Props and costumes", "group": "direct"},
     {"name": "Location fees", "group": "direct"},
+    {"name": "Material consumed", "group": "direct"},
     {"name": "Rent", "group": "operating"},
     {"name": "Salaries", "group": "operating"},
     {"name": "Electricity", "group": "operating"},
@@ -125,7 +126,7 @@ DEFAULT_SETTINGS = {
     "advance_pct": 30,
     "free_revisions": 2,
     "upi_id": "",
-    "shared_split_delume_pct": 50,
+    "shared_split_delume_pct": 50,  # only used once, to split old shared expenses
 }
 
 DEFAULT_BRANDS = [

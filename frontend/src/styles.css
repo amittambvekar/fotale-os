@@ -85,7 +85,7 @@ label.f > span { display: block; margin-bottom: 4px; }
 input, select, textarea { width: 100%; font: inherit; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); color: var(--ink); }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
 textarea { min-height: 70px; }
-input[type=checkbox] { width: auto; }
+input[type=checkbox], input[type=radio] { width: auto; }
 
 table.t { width: 100%; border-collapse: collapse; }
 table.t th { text-align: left; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--stone); font-weight: 500; padding: 8px 6px; border-bottom: 1px solid var(--line); }
