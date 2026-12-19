@@ -1,6 +1,6 @@
 # delumé OS
 
-Studio management app for **delumé** — *Life, painted in light.*
+Studio management app for **delumé** (luxury studio) and **Photoplus** (daily photo services) — one business, two outlets.
 
 Quotes, orders with stages, shoot calendar, counter sales, payments, expenses and a monthly P&L, for delumé Studios, Weddings, Films, Commercial and Creative.
 
@@ -29,3 +29,11 @@ or backend `uvicorn main:app --reload` (needs MongoDB) and frontend `npm run dev
 - Crew double-booking is blocked on the calendar.
 - 4x6 mobile prints: ₹30 each, ₹25 each from 51; urgent rate as a toggle.
 - Discounts above 10% need the owner.
+
+## Two outlets
+- Every catalog item, order, booking, enquiry and payment belongs to one outlet (`delume` or `photoplus`); orders can't mix outlets.
+- Separate invoice series (DL-…, PP-…), invoice branding, address, UPI and staff discount limit per outlet (Settings → Outlets).
+- Customers are shared; Photoplus counter can pass a shoot lead to delumé.
+- Expenses are per outlet or shared; shared costs are split by Settings → shared cost split.
+- Staff are assigned to one or both outlets (Team).
+- Catalog items used on past orders can only be archived; unused items can be deleted.

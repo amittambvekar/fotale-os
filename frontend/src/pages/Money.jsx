@@ -1,19 +1,21 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, inr, fmtDate, useApi, useAuth, toast, Modal, Field, VERTICALS, MODES, monthStr, todayStr } from '../lib.jsx'
+import { api, inr, fmtDate, useApi, useAuth, useBrand, toast, Modal, Field, MODES, monthStr, todayStr } from '../lib.jsx'
 
 const range = (m) => { const [y, mo] = m.split('-').map(Number); const last = new Date(y, mo, 0).getDate(); return [`${m}-01`, `${m}-${String(last).padStart(2, '0')}`] }
 
 export function Expenses() {
   const { user } = useAuth()
+  const { brand, current, nameOf } = useBrand()
   const [month, setMonth] = useState(monthStr())
   const [s, e] = range(month)
-  const [list, load] = useApi(`/expenses?start=${s}&end=${e}`, [month])
+  const [list, load] = useApi(`/expenses?brand=${brand}&start=${s}&end=${e}`, [month, brand])
   const [modal, setModal] = useState(false)
   const total = (list || []).reduce((t, x) => t + x.amount, 0)
   const direct = (list || []).filter((x) => x.group === 'direct').reduce((t, x) => t + x.amount, 0)
   return (
     <div>
+      <div className="label-caps">{current ? current.name + ' + shared costs' : 'All outlets'}</div>
       <div className="row between"><h1>Expenses</h1><button className="btn" onClick={() => setModal(true)}>+ Add expense</button></div>
       <input type="month" value={month} onChange={(ev) => setMonth(ev.target.value)} style={{ width: 170, marginBottom: 12 }} />
       <div className="grid g3" style={{ marginBottom: 14 }}>
@@ -26,7 +28,7 @@ export function Expenses() {
           list.map((x) => (
             <div key={x.id} className="list-item">
               <div className="grow">
-                <div className="title">{x.category} <span className={'pill' + (x.group === 'direct' ? ' accent' : '')}>{x.group === 'direct' ? 'Direct' : 'Operating'}</span></div>
+                <div className="title">{x.category} <span className={'pill' + (x.group === 'direct' ? ' accent' : '')}>{x.group === 'direct' ? 'Direct' : 'Operating'}</span> <span className={'pill brand-' + x.brand}>{nameOf(x.brand)}</span></div>
                 <div className="small muted">{[fmtDate(x.date), x.vendor, x.mode?.toUpperCase(), x.note].filter(Boolean).join(' · ')}{x.order_id ? <> · <Link to={'/orders/' + x.order_id}>order</Link></> : ''}</div>
               </div>
               <strong>{inr(x.amount)}</strong>
@@ -40,9 +42,10 @@ export function Expenses() {
 }
 
 function ExpenseModal({ onClose, onDone }) {
+  const { brand, brands } = useBrand()
   const [cats] = useApi('/expense-categories')
-  const [orders] = useApi('/orders?stage=active')
-  const [f, setF] = useState({ date: todayStr(), category: '', amount: '', mode: 'cash', vendor: '', order_id: '', vertical: 'delumé Studios', note: '' })
+  const [orders] = useApi('/orders?stage=active&brand=' + brand)
+  const [f, setF] = useState({ date: todayStr(), category: '', amount: '', mode: 'cash', vendor: '', order_id: '', brand: brand === 'all' ? 'shared' : brand, note: '' })
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   const save = async () => {
     if (!f.category || !f.amount) return toast('Choose category and amount', true)
@@ -59,8 +62,9 @@ function ExpenseModal({ onClose, onDone }) {
         <Field label="Date"><input type="date" value={f.date} onChange={set('date')} /></Field>
         <Field label="Paid by"><select value={f.mode} onChange={set('mode')}>{MODES.map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}</select></Field>
         <Field label="Vendor / paid to"><input value={f.vendor} onChange={set('vendor')} /></Field>
-        <Field label="Vertical"><select value={f.vertical} onChange={set('vertical')}>{VERTICALS.map((v) => <option key={v}>{v}</option>)}</select></Field>
+        <Field label="Outlet"><select value={f.brand} onChange={set('brand')} disabled={!!f.order_id}>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}<option value="shared">Shared (rent, salaries, bills)</option></select></Field>
       </div>
+      <p className="small muted" style={{ marginTop: -4 }}>Shared costs are split between outlets in the P&L (Settings → shared cost split).</p>
       <Field label="Link to order (for order profit)"><select value={f.order_id} onChange={set('order_id')}><option value="">None</option>{(orders || []).map((o) => <option key={o.id} value={o.id}>{o.order_no} · {o.customer_name}</option>)}</select></Field>
       <Field label="Note"><input value={f.note} onChange={set('note')} /></Field>
       <button className="btn block" onClick={save}>Save expense</button>
@@ -77,13 +81,15 @@ function Line({ label, value, bold, indent, neg }) {
 }
 
 export function Pnl() {
+  const { brand, current, nameOf } = useBrand()
   const [month, setMonth] = useState(monthStr())
-  const [p] = useApi('/pnl?month=' + month, [month])
-  const [op] = useApi('/reports/order-profit?month=' + month, [month])
+  const [p] = useApi(`/pnl?brand=${brand}&month=${month}`, [month, brand])
+  const [op] = useApi(`/reports/order-profit?brand=${brand}&month=${month}`, [month, brand])
   if (!p) return <div className="empty">Loading…</div>
   const T = { product: 'Products', service: 'Services', package: 'Packages', addon: 'Add-on services' }
   return (
     <div>
+      <div className="label-caps">{current ? current.name : 'All outlets · consolidated'}</div>
       <div className="row between"><h1>Profit & loss</h1><input type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 170 }} /></div>
       <div className="grid g4" style={{ marginBottom: 14 }}>
         <div className="stat"><div className="label">Revenue</div><div className="value">{inr(p.revenue)}</div></div>
@@ -100,10 +106,15 @@ export function Pnl() {
           <Line label="Direct costs" value={-p.direct_costs} indent />
           <Line label="Gross profit" value={p.gross_profit} bold neg />
           <Line label="Operating expenses" value={-p.operating_expenses} indent />
+          {p.shared_costs_included > 0 && <div className="small muted" style={{ padding: '4px 0 4px 16px' }}>Includes {inr(p.shared_costs_included)} of shared costs ({p.shared_share_pct}% share)</div>}
           <Line label="Net profit" value={p.net_profit} bold neg />
           {p.gst > 0 && <div className="small muted" style={{ marginTop: 8 }}>GST collected on sales: {inr(p.gst)}</div>}
         </div>
         <div>
+          {!current && Object.keys(p.revenue_by_brand || {}).length > 0 && <div className="card">
+            <h3>By outlet</h3>
+            {Object.entries(p.revenue_by_brand).map(([k, v]) => <Line key={k} label={nameOf(k)} value={v} />)}
+          </div>}
           <div className="card">
             <h3>By vertical</h3>
             {Object.keys(p.revenue_by_vertical).length === 0 ? <div className="empty">No sales</div> : Object.entries(p.revenue_by_vertical).map(([k, v]) => <Line key={k} label={k} value={v} />)}

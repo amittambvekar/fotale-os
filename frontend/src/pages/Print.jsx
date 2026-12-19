@@ -1,5 +1,6 @@
 import { useParams, useSearchParams } from 'react-router-dom'
-import { inr, fmtDate, useApi } from '../lib.jsx'
+import { useEffect } from 'react'
+import { inr, fmtDate, useApi, useBrand, BrandMark } from '../lib.jsx'
 
 export default function PrintOrder() {
   const { id } = useParams()
@@ -7,6 +8,9 @@ export default function PrintOrder() {
   const type = sp.get('type') || 'invoice'
   const [o] = useApi('/orders/' + id)
   const [s] = useApi('/settings')
+  const { brands } = useBrand()
+  const b = o ? (brands.find((x) => x.id === (o.brand || 'delume')) || brands[0]) : null
+  useEffect(() => { if (b) document.documentElement.dataset.brand = b.id }, [b])
   if (!o || !s) return <div className="empty">Loading…</div>
   const isQuote = type === 'quote'
   const gst = s.gst_registered && !isQuote ? o.total - o.total / (1 + s.gst_rate / 100) : 0
@@ -18,9 +22,10 @@ export default function PrintOrder() {
       <div className="print">
         <div className="head">
           <div>
-            <div style={{ fontFamily: 'var(--serif)', fontSize: 40, fontWeight: 600, lineHeight: 1 }}>delumé<span style={{ color: 'var(--accent)' }}>.</span></div>
-            <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', color: 'var(--stone)', marginTop: 4 }}>{s.tagline}</div>
-            <div className="small muted" style={{ marginTop: 8 }}>{s.address}{s.phone ? ' · ' + s.phone : ''}{s.gst_registered && s.gstin ? <><br />GSTIN {s.gstin}</> : ''}</div>
+            <BrandMark b={b} size={38} />
+            {b.descriptor && <div className="label-caps" style={{ marginTop: 6 }}>{b.descriptor}</div>}
+            {b.tagline && <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', color: 'var(--stone)', marginTop: 2 }}>{b.tagline}</div>}
+            <div className="small muted" style={{ marginTop: 8 }}>{b.address}{b.phone ? ' · ' + b.phone : ''}{s.business_name && !brands.some((x) => x.name === s.business_name) ? <><br />A unit of {s.business_name}</> : ''}{s.gst_registered && s.gstin ? <><br />GSTIN {s.gstin}</> : ''}</div>
           </div>
           <div style={{ textAlign: 'right' }}>
             <div className="label-caps">{isQuote ? 'Quotation' : s.gst_registered ? 'Tax invoice' : 'Invoice'}</div>
@@ -51,9 +56,9 @@ export default function PrintOrder() {
           </>}
           {isQuote && <div className="small muted" style={{ marginTop: 6 }}>Advance to confirm booking: {inr(o.total * s.advance_pct / 100)} ({s.advance_pct}%)</div>}
         </div>
-        {s.upi_id && <p className="small" style={{ marginTop: 20 }}>Pay by UPI: <strong>{s.upi_id}</strong></p>}
+        {(b.upi_id || s.upi_id) && <p className="small" style={{ marginTop: 20 }}>Pay by UPI: <strong>{b.upi_id || s.upi_id}</strong></p>}
         {o.notes && <p className="small muted">{o.notes}</p>}
-        <p className="small muted" style={{ marginTop: 30, textAlign: 'center', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>Thank you for letting us paint your moments in light.</p>
+        <p className="small muted" style={{ marginTop: 30, textAlign: 'center', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>{b.id === 'delume' ? 'Thank you for letting us paint your moments in light.' : `Thank you for choosing ${b.name}.`}</p>
       </div>
     </div>
   )

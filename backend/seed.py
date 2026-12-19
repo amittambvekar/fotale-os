@@ -7,6 +7,9 @@ STUDIOS, WEDDINGS, FILMS, COMMERCIAL, CREATIVE = (
     "delumé Studios", "delumé Weddings", "delumé Films", "delumé Commercial", "delumé Creative",
 )
 
+PHOTOPLUS = "Photoplus"
+PHOTOPLUS_CATEGORIES = {"Albums and photobooks", "Editing and designing", "Frames and products", "Photo printing"}
+
 ID_SETS = [{"name": "8 photos", "price": 100}, {"name": "16 photos", "price": 150}, {"name": "24 photos", "price": 200}]
 
 
@@ -14,9 +17,16 @@ def v(name, price=0, **extra):
     return {"name": name, "price": price, **extra}
 
 
+def brand_for(category):
+    return "photoplus" if category in PHOTOPLUS_CATEGORIES else "delume"
+
+
 def item(name, category, line_type, variants, vertical=STUDIOS, unit="piece", price_type="fixed"):
+    brand = brand_for(category)
+    if brand == "photoplus":
+        vertical = PHOTOPLUS
     return {
-        "name": name, "category": category, "line_type": line_type, "vertical": vertical,
+        "name": name, "category": category, "line_type": line_type, "vertical": vertical, "brand": brand,
         "unit": unit, "price_type": price_type, "variants": variants, "active": True,
     }
 
@@ -105,7 +115,7 @@ EXPENSE_CATEGORIES = [
 ]
 
 DEFAULT_SETTINGS = {
-    "business_name": "delumé",
+    "business_name": "",
     "tagline": "Life, painted in light.",
     "address": "Karad, Maharashtra",
     "phone": "",
@@ -115,4 +125,15 @@ DEFAULT_SETTINGS = {
     "advance_pct": 30,
     "free_revisions": 2,
     "upi_id": "",
+    "shared_split_delume_pct": 50,
 }
+
+DEFAULT_BRANDS = [
+    {"id": "delume", "name": "delumé", "prefix": "DL", "tagline": "Life, painted in light.",
+     "descriptor": "Photography · Newborn · Kids · Maternity", "address": "Karad, Maharashtra", "phone": "",
+     "upi_id": "", "discount_limit_pct": 5, "logo": "", "order": 1,
+     "verticals": ["delumé Studios", "delumé Weddings", "delumé Films", "delumé Commercial", "delumé Creative"]},
+    {"id": "photoplus", "name": "Photoplus", "prefix": "PP", "tagline": "Prints, frames and photos, every day.",
+     "descriptor": "Photo printing · Frames · Albums · Editing", "address": "Karad, Maharashtra", "phone": "",
+     "upi_id": "", "discount_limit_pct": 15, "logo": "", "order": 2, "verticals": ["Photoplus"]},
+]

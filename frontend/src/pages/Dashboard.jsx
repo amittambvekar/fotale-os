@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { inr, monthStr, stageLabel, useApi, useAuth, fmtDate } from '../lib.jsx'
+import { inr, monthStr, stageLabel, useApi, useAuth, useBrand, BrandPill, fmtDate } from '../lib.jsx'
 
 export default function Dashboard() {
   const { user } = useAuth()
+  const { brand, current, nameOf } = useBrand()
   const [month, setMonth] = useState(monthStr())
-  const [d] = useApi('/dashboard?month=' + month, [month])
+  const [d] = useApi(`/dashboard?brand=${brand}&month=${month}`, [month, brand])
   if (!d) return <div className="empty">Loading…</div>
   const p = d.pnl
   return (
     <div>
+      <div className="label-caps">{current ? current.name : 'All outlets'}</div>
       <div className="row between">
         <h1>Good day, {user.name.split(' ')[0]}</h1>
         <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 170 }} />
@@ -29,7 +31,7 @@ export default function Dashboard() {
             d.today_bookings.map((b) => (
               <Link key={b.id} to={b.order_id ? '/orders/' + b.order_id : '/calendar'} className="list-item">
                 <div className="pill accent">{b.start}</div>
-                <div className="grow"><div className="title">{b.title || 'Shoot'}</div><div className="small muted">{b.location}</div></div>
+                <div className="grow"><div className="title">{b.title || 'Shoot'}<BrandPill id={b.brand} /></div><div className="small muted">{b.location}</div></div>
               </Link>
             ))}
         </div>
@@ -61,6 +63,17 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {!current && Object.keys(d.sales_by_brand || {}).length > 0 && (
+        <div className="card">
+          <h3>Sales by outlet</h3>
+          {Object.entries(d.sales_by_brand).map(([k, v]) => (
+            <div key={k} style={{ marginBottom: 10 }}>
+              <div className="row between small"><span>{nameOf(k)}</span><span>{inr(v)}</span></div>
+              <div className="bar"><div style={{ width: (v / Math.max(d.sales, 1) * 100) + '%' }} /></div>
+            </div>
+          ))}
+        </div>
+      )}
       {p && (
         <div className="card">
           <div className="row between"><h3>Revenue by vertical</h3><Link to="/pnl" className="small muted">Full P&L →</Link></div>

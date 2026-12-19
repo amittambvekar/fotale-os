@@ -48,7 +48,42 @@ export const fmtDate = (d) => {
   return dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export const VERTICALS = ['delumé Studios', 'delumé Weddings', 'delumé Films', 'delumé Commercial', 'delumé Creative']
+// ---- outlets / brands ----
+// `brand` is the outlet the user is working in: a brand id, or 'all' (owner and multi-outlet staff, for reports).
+export function useBrand() {
+  const { brands, brand, setBrand } = useAuth()
+  const current = brands.find((b) => b.id === brand) || null
+  const nameOf = (id) => (id === 'shared' ? 'Shared' : brands.find((b) => b.id === id)?.name || id)
+  return { brands, brand, setBrand, current, nameOf, isAll: brand === 'all' }
+}
+
+export function BrandMark({ b, size = 30 }) {
+  if (!b) return <span style={{ fontWeight: 600 }}>All outlets</span>
+  if (b.logo) return <img src={b.logo} alt={b.name} style={{ height: size * 1.25, maxWidth: '100%', objectFit: 'contain' }} />
+  if (b.id === 'delume') return <span className="brand" style={{ fontSize: size, padding: 0 }}>delumé<span className="dot">.</span></span>
+  return <span className="brand-sans" style={{ fontSize: size * 0.8 }}>{b.name}</span>
+}
+
+// Asks the user to pick an outlet on pages that need one (counter, new order, catalog).
+export function NeedBrand({ children, what = 'this' }) {
+  const { brand, brands, setBrand } = useBrand()
+  if (brand !== 'all') return children
+  return (
+    <div className="card" style={{ textAlign: 'center', padding: 28 }}>
+      <h2>Choose an outlet</h2>
+      <p className="muted small">{what} belongs to one outlet.</p>
+      <div className="row" style={{ justifyContent: 'center' }}>
+        {brands.map((b) => <button key={b.id} className="btn ghost" style={{ padding: '14px 22px' }} onClick={() => setBrand(b.id)}><BrandMark b={b} size={22} /></button>)}
+      </div>
+    </div>
+  )
+}
+
+export function BrandPill({ id }) {
+  const { nameOf, isAll } = useBrand()
+  if (!isAll || !id) return null
+  return <span className={'pill brand-' + id} style={{ marginLeft: 6 }}>{nameOf(id)}</span>
+}
 export const SOURCES = ['Walk-in', 'Instagram', 'WhatsApp', 'Google', 'Referral', 'Facebook', 'Repeat customer', 'Other']
 export const MODES = ['cash', 'upi', 'card', 'bank']
 export const STAGES = [

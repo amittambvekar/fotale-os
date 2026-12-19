@@ -143,3 +143,26 @@ table.t td.num, table.t th.num { text-align: right; white-space: nowrap; }
   body { background: var(--white); }
   .print { padding: 0; }
 }
+
+/* ---- outlets ---- */
+.brand-sans { font-family: var(--sans); font-weight: 700; letter-spacing: -0.3px; color: var(--accent); }
+.switcher { display: inline-flex; background: var(--ivory); border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; }
+.switcher button { border: 0; background: transparent; font: inherit; font-size: 12.5px; padding: 5px 11px; border-radius: 999px; cursor: pointer; color: var(--stone); white-space: nowrap; }
+.switcher button.on { background: var(--accent); color: var(--white); }
+.pill.brand-delume { background: #E4E5D8; color: #494D35; border-color: transparent; }
+.pill.brand-photoplus { background: #E2E8EF; color: #23374D; border-color: transparent; }
+.pill.brand-shared { background: var(--ivory); }
+/* Photoplus working theme: deep blue on clean white, until its logo sets the final colours */
+html[data-brand="photoplus"] {
+  --ivory: #F4F6F8;
+  --accent: #23374D;
+  --accent-soft: #E2E8EF;
+  --ink: #1E2630;
+  --line: #DFE4EA;
+}
+html[data-brand="photoplus"] h1, html[data-brand="photoplus"] h2, html[data-brand="photoplus"] h3 { font-family: var(--sans); font-weight: 650; letter-spacing: -0.3px; }
+.danger-zone { border-color: var(--bad-bg); }
+.menu { position: absolute; right: 0; top: 100%; margin-top: 4px; background: var(--white); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,0.08); z-index: 31; min-width: 200px; padding: 4px; }
+.menu-item { display: block; width: 100%; text-align: left; border: 0; background: transparent; font: inherit; font-size: 14px; padding: 9px 12px; border-radius: 8px; cursor: pointer; color: var(--ink); }
+.menu-item:hover { background: var(--ivory); }
+.menu-item.danger { color: var(--bad); }

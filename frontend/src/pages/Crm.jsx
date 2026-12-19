@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, inr, fmtDate, useApi, toast, Modal, Field, VERTICALS, SOURCES, stageLabel, stagePill, waLink } from '../lib.jsx'
+import { api, inr, fmtDate, useApi, useBrand, BrandPill, toast, Modal, Field, SOURCES, stageLabel, stagePill, waLink } from '../lib.jsx'
 
 const INTERESTS = ['Newborn', 'Kids', 'Maternity', 'Cake smash', 'Birthday', 'Family', 'Couple / pre-wedding', 'Portfolio', 'Wedding', 'Video / reels', 'Prints / frames', 'Album', 'Commercial', 'Other']
 const ESTATUS = [['new', 'New'], ['follow_up', 'Follow up'], ['converted', 'Converted'], ['lost', 'Lost']]
@@ -8,10 +8,11 @@ const ESTATUS = [['new', 'New'], ['follow_up', 'Follow up'], ['converted', 'Conv
 export function Enquiries() {
   const nav = useNavigate()
   const [status, setStatus] = useState('')
-  const [list, load] = useApi('/enquiries?status=' + status, [status])
+  const { brand, setBrand } = useBrand()
+  const [list, load] = useApi(`/enquiries?brand=${brand}&status=${status}`, [status, brand])
   const [edit, setEdit] = useState(null)
   const convert = async (e) => {
-    try { const r = await api(`/enquiries/${e.id}/convert`, { method: 'POST' }); toast('Converted — create the quote'); nav('/orders/new?customer=' + r.customer_id) }
+    try { const r = await api(`/enquiries/${e.id}/convert`, { method: 'POST' }); toast('Converted — create the quote'); if (r.brand && r.brand !== brand) setBrand(r.brand); nav('/orders/new?customer=' + r.customer_id) }
     catch (err) { toast(err.message, true) }
   }
   return (
@@ -26,7 +27,7 @@ export function Enquiries() {
           list.map((e) => (
             <div key={e.id} className="list-item">
               <div className="grow" style={{ cursor: 'pointer' }} onClick={() => setEdit(e)}>
-                <div className="title">{e.name} <span className="pill">{ESTATUS.find((s) => s[0] === e.status)?.[1]}</span></div>
+                <div className="title">{e.name} <span className="pill">{ESTATUS.find((s) => s[0] === e.status)?.[1]}</span><BrandPill id={e.brand} />{e.referred_by_brand && e.referred_by_brand !== e.brand ? <span className="pill accent" style={{ marginLeft: 6 }}>Lead from Photoplus</span> : null}</div>
                 <div className="small muted">{[e.interest, e.source, e.mobile, e.event_date && 'Event ' + fmtDate(e.event_date), e.follow_up_date && 'Follow up ' + fmtDate(e.follow_up_date)].filter(Boolean).join(' · ')}</div>
               </div>
               {e.mobile && <a className="btn ghost sm" target="_blank" href={waLink(e.mobile, `Hello ${e.name.split(' ')[0]}, thank you for your enquiry with delumé! `)}>WhatsApp</a>}
@@ -40,7 +41,8 @@ export function Enquiries() {
 }
 
 function EnquiryModal({ e, onClose, onDone }) {
-  const [f, setF] = useState({ name: '', mobile: '', source: 'Instagram', interest: 'Newborn', vertical: 'delumé Studios', event_date: '', budget: 0, status: 'new', follow_up_date: '', notes: '', lost_reason: '', ...e })
+  const { brand, brands } = useBrand()
+  const [f, setF] = useState({ name: '', mobile: '', brand: brand === 'all' ? 'delume' : brand, source: 'Instagram', interest: 'Newborn', vertical: '', event_date: '', budget: 0, status: 'new', follow_up_date: '', notes: '', lost_reason: '', ...e })
   const set = (k) => (ev) => setF({ ...f, [k]: ev.target.value })
   const save = async () => {
     if (!f.name) return toast('Enter a name', true)
@@ -57,7 +59,7 @@ function EnquiryModal({ e, onClose, onDone }) {
         <Field label="Mobile"><input value={f.mobile} onChange={set('mobile')} inputMode="numeric" /></Field>
         <Field label="Interested in"><select value={f.interest} onChange={set('interest')}>{INTERESTS.map((i) => <option key={i}>{i}</option>)}</select></Field>
         <Field label="Source"><select value={f.source} onChange={set('source')}>{SOURCES.map((i) => <option key={i}>{i}</option>)}</select></Field>
-        <Field label="Vertical"><select value={f.vertical} onChange={set('vertical')}>{VERTICALS.map((i) => <option key={i}>{i}</option>)}</select></Field>
+        <Field label="Outlet"><select value={f.brand} onChange={set('brand')}>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
         <Field label="Budget (₹)"><input type="number" value={f.budget} onChange={set('budget')} /></Field>
         <Field label="Event / due date"><input type="date" value={f.event_date} onChange={set('event_date')} /></Field>
         <Field label="Next follow-up"><input type="date" value={f.follow_up_date} onChange={set('follow_up_date')} /></Field>
@@ -106,7 +108,7 @@ export function CustomerDetail() {
         </div>
       </div>
       <div className="grid g3" style={{ margin: '14px 0' }}>
-        <div className="stat"><div className="label">Orders</div><div className="value">{c.orders.length}</div></div>
+        <div className="stat"><div className="label">Orders</div><div className="value">{c.orders.length}</div><div className="small muted">{(c.brands_used || []).map((b) => b === 'delume' ? 'delumé' : 'Photoplus').join(' · ')}</div></div>
         <div className="stat"><div className="label">Total spent</div><div className="value">{inr(spent)}</div></div>
         <div className={'stat' + (due > 0 ? ' accent' : '')}><div className="label">Due</div><div className="value">{inr(due)}</div></div>
       </div>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { api, AuthCtx, Toaster, toast } from './lib.jsx'
+import { api, AuthCtx, Toaster, toast, BrandMark } from './lib.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import { OrdersList, OrderForm, OrderDetail } from './pages/Orders.jsx'
 import Counter from './pages/Counter.jsx'
@@ -16,6 +16,8 @@ function Login({ onLogin }) {
   const [mobile, setMobile] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
+  const [brands, setBrands] = useState([])
+  useEffect(() => { fetch('/api/public/brands').then((r) => r.json()).then(setBrands).catch(() => {}) }, [])
   const submit = async (e) => {
     e.preventDefault()
     setBusy(true)
@@ -29,11 +31,17 @@ function Login({ onLogin }) {
   return (
     <div className="login">
       <form className="box" onSubmit={submit}>
-        <div className="logo">delumé<span className="dot">.</span></div>
-        <div className="label-caps" style={{ letterSpacing: 4, marginTop: -4 }}>Photography</div>
-        <div className="tag">Life, painted in light.</div>
+        <div className="row" style={{ justifyContent: 'center', gap: 22, alignItems: 'center', marginBottom: 6 }}>
+          {(brands.length ? brands : [{ id: 'delume', name: 'delumé' }]).map((b, i) => (
+            <span key={b.id} className="row" style={{ gap: 22 }}>
+              {i > 0 && <span className="muted" style={{ fontSize: 28, fontWeight: 300 }}>·</span>}
+              <BrandMark b={b} size={b.id === 'delume' ? 46 : 32} />
+            </span>
+          ))}
+        </div>
+        <div className="label-caps" style={{ letterSpacing: 4, margin: '6px 0 26px' }}>Studio management</div>
         <div className="card" style={{ textAlign: 'left' }}>
-          <label className="f"><span>Mobile number</span><input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="numeric" autoFocus /></label>
+          <label className="f"><span>Mobile number</span><input value={mobile} onChange={(e) => setMobile(e.target.value)} autoFocus /></label>
           <label className="f"><span>Password</span><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
           <button className="btn block" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         </div>
@@ -42,9 +50,20 @@ function Login({ onLogin }) {
   )
 }
 
-function Shell({ user, logout, children }) {
+function BrandSwitcher({ brands, brand, setBrand, allowAll }) {
+  if (brands.length < 2) return null
+  return (
+    <div className="switcher">
+      {allowAll && <button className={brand === 'all' ? 'on' : ''} onClick={() => setBrand('all')}>All</button>}
+      {brands.map((b) => <button key={b.id} className={brand === b.id ? 'on' : ''} onClick={() => setBrand(b.id)}>{b.name}</button>)}
+    </div>
+  )
+}
+
+function Shell({ user, logout, brands, brand, setBrand, children }) {
   const isMoney = money.includes(user.role)
   const isOwner = user.role === 'owner'
+  const current = brands.find((b) => b.id === brand)
   const side = [
     ...(isMoney ? [['/', 'Dashboard'], ['/counter', 'Counter sale']] : []),
     ['/orders', 'Orders'], ['/calendar', 'Calendar'],
@@ -54,11 +73,13 @@ function Shell({ user, logout, children }) {
   const bottom = isMoney
     ? [['/', '◐', 'Home'], ['/orders', '▤', 'Orders'], ['/counter', '＋', 'Counter'], ['/calendar', '◷', 'Calendar'], ['/more', '≡', 'More']]
     : [['/orders', '▤', 'Orders'], ['/calendar', '◷', 'Calendar'], ['/more', '≡', 'More']]
+  const switcher = <BrandSwitcher brands={brands} brand={brand} setBrand={setBrand} allowAll={brands.length > 1} />
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="brand">delumé<span className="dot">.</span></div>
-        <div className="brand-tag">Life, painted in light.</div>
+        <div style={{ padding: '0 10px 4px', minHeight: 44 }}><BrandMark b={current} size={32} /></div>
+        <div className="brand-tag">{current ? current.tagline : 'delumé · Photoplus'}</div>
+        <div style={{ padding: '0 6px 12px' }}>{switcher}</div>
         <nav className="nav">
           {side.map(([to, l]) => <NavLink key={to} to={to} end={to === '/'}>{l}</NavLink>)}
           <div className="section">{user.name} · {user.role}</div>
@@ -66,8 +87,8 @@ function Shell({ user, logout, children }) {
         </nav>
       </aside>
       <header className="topbar">
-        <div className="brand">delumé<span className="dot">.</span></div>
-        <span className="small muted">{user.name}</span>
+        <BrandMark b={current} size={24} />
+        {switcher}
       </header>
       <main className="main">{children}</main>
       <nav className="bottomnav">
@@ -79,25 +100,36 @@ function Shell({ user, logout, children }) {
 
 export default function App() {
   const [user, setUser] = useState(undefined)
+  const [brands, setBrands] = useState(null)
+  const [brand, setBrandState] = useState(localStorage.getItem('brand') || 'delume')
   const nav = useNavigate()
   const loc = useLocation()
   useEffect(() => {
     if (!localStorage.getItem('delume_token')) { setUser(null); return }
     api('/auth/me').then(setUser).catch(() => setUser(null))
   }, [])
-  const logout = () => { localStorage.removeItem('delume_token'); setUser(null); nav('/login') }
+  const loadBrands = () => api('/brands').then((bs) => {
+    setBrands(bs)
+    if (brand !== 'all' && !bs.find((b) => b.id === brand) && bs[0]) setBrand(bs[0].id)
+  })
+  useEffect(() => { if (user) loadBrands() }, [user])
+  const setBrand = (b) => { localStorage.setItem('brand', b); setBrandState(b) }
+  useEffect(() => { document.documentElement.dataset.brand = brand }, [brand])
+  const logout = () => { localStorage.removeItem('delume_token'); setUser(null); setBrands(null); nav('/login') }
 
   if (user === undefined) return <div className="empty">Loading…</div>
   if (!user) return <><Routes><Route path="*" element={<Login onLogin={(u) => { setUser(u); nav('/') }} />} /></Routes><Toaster /></>
+  if (!brands) return <div className="empty">Loading…</div>
 
+  const ctx = { user, logout, brands, brand, setBrand, reloadBrands: loadBrands }
   if (loc.pathname.startsWith('/print/')) {
-    return <AuthCtx.Provider value={{ user }}><Routes><Route path="/print/:id" element={<PrintOrder />} /></Routes></AuthCtx.Provider>
+    return <AuthCtx.Provider value={ctx}><Routes><Route path="/print/:id" element={<PrintOrder />} /></Routes></AuthCtx.Provider>
   }
   const isMoney = money.includes(user.role)
   const isOwner = user.role === 'owner'
   return (
-    <AuthCtx.Provider value={{ user, logout }}>
-      <Shell user={user} logout={logout}>
+    <AuthCtx.Provider value={ctx}>
+      <Shell user={user} logout={logout} brands={brands} brand={brand} setBrand={setBrand}>
         <Routes>
           <Route path="/" element={isMoney ? <Dashboard /> : <Navigate to="/orders" />} />
           <Route path="/orders" element={<OrdersList />} />

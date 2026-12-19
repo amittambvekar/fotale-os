@@ -1,4 +1,4 @@
-"""delumé OS API — FastAPI + MongoDB."""
+"""Studio OS API for delumé and Photoplus — FastAPI + MongoDB."""
 import os
 import re
 import uuid
@@ -7,13 +7,13 @@ from typing import Any, List, Optional
 
 import bcrypt
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from seed import DEFAULT_SETTINGS, EXPENSE_CATEGORIES, catalog
+from seed import DEFAULT_BRANDS, DEFAULT_SETTINGS, EXPENSE_CATEGORIES, brand_for, catalog
 
 MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
 DB_NAME = os.environ.get("DB_NAME", "delume")
@@ -22,18 +22,21 @@ OWNER_MOBILE = os.environ.get("OWNER_MOBILE", "9999999999")
 OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "delume123")
 OWNER_NAME = os.environ.get("OWNER_NAME", "Owner")
 
-app = FastAPI(title="delumé OS API")
+app = FastAPI(title="Studio OS API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 client: Any = None
 db: Any = None
 
+BRAND_IDS = [b["id"] for b in DEFAULT_BRANDS]
 ROLES = ["owner", "frontdesk", "photographer", "editor"]
 STAFF_MONEY = ["owner", "frontdesk"]
 STAGES = ["quoted", "booked", "shoot_done", "selection", "editing", "design", "approval",
           "production", "ready", "delivered", "closed", "cancelled"]
 NEEDS_BALANCE_CLEARED = {"production", "ready", "delivered", "closed"}
 MONEY_FIELDS = {"total", "paid", "balance", "discount", "subtotal"}
+BRAND_EDITABLE = {"name", "tagline", "descriptor", "address", "phone", "upi_id", "discount_limit_pct", "logo"}
+MAX_LOGO_CHARS = 700_000  # ~500 KB image as a data URL
 
 
 # ---------- helpers ----------
@@ -76,6 +79,17 @@ async def settings():
     return {**DEFAULT_SETTINGS, **(clean(s) or {})}
 
 
+async def get_brand(bid):
+    b = await db.brands.find_one({"id": bid})
+    if not b:
+        raise HTTPException(400, "Unknown brand")
+    return clean(b)
+
+
+def date_range(start, end):
+    return {k: v for k, v in (("$gte", start), ("$lte", end)) if v}
+
+
 # ---------- auth ----------
 bearer = HTTPBearer(auto_error=False)
 
@@ -106,7 +120,10 @@ async def current_user(cred: HTTPAuthorizationCredentials = Depends(bearer)):
     user = await db.users.find_one({"id": data["sub"], "active": True})
     if not user:
         raise HTTPException(401, "User not found")
-    return clean(user)
+    user = clean(user)
+    if user["role"] == "owner" or not user.get("brands"):
+        user["brands"] = list(BRAND_IDS)
+    return user
 
 
 def roles(*allowed):
@@ -117,6 +134,20 @@ def roles(*allowed):
     return dep
 
 
+def brand_scope(user, brand):
+    """Brands this request may see: one brand, or all the user's brands for 'all' / empty."""
+    if brand and brand != "all":
+        if brand not in user["brands"]:
+            raise HTTPException(403, "You don't have access to this outlet")
+        return [brand]
+    return user["brands"]
+
+
+def check_brand_access(user, brand):
+    if brand not in user["brands"]:
+        raise HTTPException(403, "You don't have access to this outlet")
+
+
 def strip_money(order, user):
     if user["role"] in STAFF_MONEY:
         return order
@@ -125,7 +156,7 @@ def strip_money(order, user):
     return o
 
 
-# ---------- startup ----------
+# ---------- startup / migration ----------
 @app.on_event("startup")
 async def startup():
     global client, db
@@ -133,13 +164,17 @@ async def startup():
         client = AsyncIOMotorClient(MONGO_URL)
         db = client[DB_NAME]
     await seed_db()
+    await migrate()
 
 
 async def seed_db():
     if not await db.users.find_one({"role": "owner"}):
         await db.users.insert_one({"id": new_id(), "name": OWNER_NAME, "mobile": OWNER_MOBILE,
                                    "password_hash": hash_pw(OWNER_PASSWORD), "role": "owner",
-                                   "active": True, "created_at": now()})
+                                   "brands": list(BRAND_IDS), "active": True, "created_at": now()})
+    for b in DEFAULT_BRANDS:
+        if not await db.brands.find_one({"id": b["id"]}):
+            await db.brands.insert_one(dict(b))
     if not await db.catalog.find_one({}):
         for it in catalog():
             await db.catalog.insert_one({"id": new_id(), **it, "created_at": now()})
@@ -148,14 +183,31 @@ async def seed_db():
             await db.expense_categories.insert_one({"id": new_id(), **c})
     if not await db.settings.find_one({"id": "settings"}):
         await db.settings.insert_one({"id": "settings", **DEFAULT_SETTINGS})
-    if not await db.counters.find_one({"id": "order"}):
-        await db.counters.insert_one({"id": "order", "seq": 0})
+    for b in BRAND_IDS:
+        if not await db.counters.find_one({"id": f"order_{b}"}):
+            old = await db.counters.find_one({"id": "order"}) if b == "delume" else None
+            await db.counters.insert_one({"id": f"order_{b}", "seq": old["seq"] if old else 0})
 
 
-async def next_order_no():
-    c = await db.counters.find_one_and_update({"id": "order"}, {"$inc": {"seq": 1}}, return_document=True)
+async def migrate():
+    """Give records created before the brand split a brand."""
+    async for it in db.catalog.find({"brand": {"$exists": False}}):
+        b = brand_for(it.get("category", ""))
+        upd = {"brand": b}
+        if b == "photoplus":
+            upd["vertical"] = "Photoplus"
+        await db.catalog.update_one({"_id": it["_id"]}, {"$set": upd})
+    for coll in ("orders", "bookings", "enquiries", "payments"):
+        await db[coll].update_many({"brand": {"$exists": False}}, {"$set": {"brand": "delume"}})
+    await db.expenses.update_many({"brand": {"$exists": False}}, {"$set": {"brand": "shared"}})
+
+
+async def next_order_no(brand):
+    b = await get_brand(brand)
+    c = await db.counters.find_one_and_update({"id": f"order_{brand}"}, {"$inc": {"seq": 1}},
+                                              upsert=True, return_document=True)
     seq = c["seq"] if c else 1
-    return f"DL-{seq:04d}"
+    return f"{b['prefix']}-{seq:04d}"
 
 
 @app.get("/api/health")
@@ -174,7 +226,10 @@ async def login(body: LoginIn):
     user = await db.users.find_one({"mobile": body.mobile.strip(), "active": True})
     if not user or not check_pw(body.password, user.get("password_hash", "")):
         raise HTTPException(401, "Wrong mobile number or password")
-    return {"token": make_token(user), "user": clean(user)}
+    u = clean(user)
+    if u["role"] == "owner" or not u.get("brands"):
+        u["brands"] = list(BRAND_IDS)
+    return {"token": make_token(user), "user": u}
 
 
 @app.get("/api/auth/me")
@@ -198,6 +253,32 @@ async def change_password(body: PasswordIn, user=Depends(current_user)):
     return {"ok": True}
 
 
+# ---------- brands ----------
+@app.get("/api/brands")
+async def list_brands(user=Depends(current_user)):
+    return await find_all("brands", {"id": {"$in": user["brands"]}}, sort=("order", 1))
+
+
+@app.get("/api/public/brands")
+async def public_brands():
+    return [{"id": b["id"], "name": b["name"], "logo": b.get("logo", ""), "tagline": b.get("tagline", "")}
+            for b in await find_all("brands", sort=("order", 1))]
+
+
+@app.put("/api/brands/{bid}")
+async def update_brand(bid: str, body: dict, user=Depends(roles("owner"))):
+    await get_brand(bid)
+    upd = {k: v for k, v in body.items() if k in BRAND_EDITABLE}
+    if "logo" in upd:
+        logo = upd["logo"] or ""
+        if logo and (not logo.startswith("data:image/") or len(logo) > MAX_LOGO_CHARS):
+            raise HTTPException(400, "Logo must be a PNG, JPG or SVG image under 500 KB")
+    if "discount_limit_pct" in upd:
+        upd["discount_limit_pct"] = float(upd["discount_limit_pct"] or 0)
+    await db.brands.update_one({"id": bid}, {"$set": upd})
+    return await get_brand(bid)
+
+
 # ---------- users ----------
 class UserIn(BaseModel):
     name: str
@@ -205,14 +286,24 @@ class UserIn(BaseModel):
     role: str
     password: Optional[str] = None
     active: bool = True
+    brands: List[str] = []
 
 
 @app.get("/api/users")
 async def list_users(user=Depends(current_user)):
     users = await find_all("users", sort=("name", 1))
+    for u in users:
+        if u["role"] == "owner" or not u.get("brands"):
+            u["brands"] = list(BRAND_IDS)
     if user["role"] != "owner":
-        users = [{"id": u["id"], "name": u["name"], "role": u["role"]} for u in users if u.get("active")]
+        users = [{"id": u["id"], "name": u["name"], "role": u["role"], "brands": u["brands"]}
+                 for u in users if u.get("active")]
     return users
+
+
+def valid_brands(lst):
+    b = [x for x in lst if x in BRAND_IDS]
+    return b or list(BRAND_IDS)
 
 
 @app.post("/api/users")
@@ -224,14 +315,15 @@ async def create_user(body: UserIn, user=Depends(roles("owner"))):
     if not body.password or len(body.password) < 6:
         raise HTTPException(400, "Password must be at least 6 characters")
     doc = {"id": new_id(), "name": body.name, "mobile": body.mobile, "role": body.role, "active": body.active,
-           "password_hash": hash_pw(body.password), "created_at": now()}
+           "brands": valid_brands(body.brands), "password_hash": hash_pw(body.password), "created_at": now()}
     await db.users.insert_one(doc)
     return clean(doc)
 
 
 @app.put("/api/users/{uid}")
 async def update_user(uid: str, body: UserIn, user=Depends(roles("owner"))):
-    upd = {"name": body.name, "mobile": body.mobile, "role": body.role, "active": body.active}
+    upd = {"name": body.name, "mobile": body.mobile, "role": body.role, "active": body.active,
+           "brands": valid_brands(body.brands)}
     if body.password:
         upd["password_hash"] = hash_pw(body.password)
     await db.users.update_one({"id": uid}, {"$set": upd})
@@ -264,39 +356,125 @@ class Variant(BaseModel):
 class CatalogIn(BaseModel):
     name: str
     category: str
+    brand: str = "delume"
     line_type: str = "product"
-    vertical: str = "delumé Studios"
+    vertical: str = ""
     unit: str = "piece"
     price_type: str = "fixed"
     variants: List[Variant]
     active: bool = True
 
 
+async def catalog_doc(body: CatalogIn):
+    b = await get_brand(body.brand)
+    d = body.model_dump()
+    if not d["vertical"] or d["vertical"] not in b.get("verticals", []):
+        d["vertical"] = (b.get("verticals") or [b["name"]])[0]
+    return d
+
+
+async def item_used(cid):
+    return await db.orders.count_documents({"items.item_id": cid}) > 0
+
+
 @app.get("/api/catalog")
-async def list_catalog(user=Depends(current_user)):
-    return await find_all("catalog", sort=("category", 1))
+async def list_catalog(brand: str = "", archived: bool = False, user=Depends(current_user)):
+    q: dict = {"brand": {"$in": brand_scope(user, brand)}}
+    if not archived:
+        q["active"] = True
+    return await find_all("catalog", q, sort=("category", 1), limit=2000)
 
 
 @app.post("/api/catalog")
 async def create_catalog(body: CatalogIn, user=Depends(roles("owner"))):
-    doc = {"id": new_id(), **body.model_dump(), "created_at": now()}
+    doc = {"id": new_id(), **(await catalog_doc(body)), "created_at": now()}
     await db.catalog.insert_one(doc)
     return clean(doc)
 
 
 @app.put("/api/catalog/{cid}")
 async def update_catalog(cid: str, body: CatalogIn, user=Depends(roles("owner"))):
-    await db.catalog.update_one({"id": cid}, {"$set": body.model_dump()})
+    await get_or_404("catalog", cid)
+    await db.catalog.update_one({"id": cid}, {"$set": await catalog_doc(body)})
     return await get_or_404("catalog", cid)
+
+
+@app.post("/api/catalog/{cid}/archive")
+async def archive_catalog(cid: str, user=Depends(roles("owner"))):
+    await get_or_404("catalog", cid)
+    await db.catalog.update_one({"id": cid}, {"$set": {"active": False, "archived_at": now()}})
+    return {"ok": True}
+
+
+@app.post("/api/catalog/{cid}/restore")
+async def restore_catalog(cid: str, user=Depends(roles("owner"))):
+    await get_or_404("catalog", cid)
+    await db.catalog.update_one({"id": cid}, {"$set": {"active": True}, "$unset": {"archived_at": ""}})
+    return {"ok": True}
 
 
 @app.delete("/api/catalog/{cid}")
 async def delete_catalog(cid: str, user=Depends(roles("owner"))):
-    await db.catalog.update_one({"id": cid}, {"$set": {"active": False}})
-    return {"ok": True}
+    await get_or_404("catalog", cid)
+    if await item_used(cid):
+        raise HTTPException(409, "This item is on past orders, so it can't be deleted — archive it instead. "
+                                 "Archived items stay on old invoices but can't be sold.")
+    await db.catalog.delete_one({"id": cid})
+    return {"ok": True, "deleted": True}
 
 
-# ---------- customers ----------
+class DuplicateIn(BaseModel):
+    brand: str
+
+
+@app.post("/api/catalog/{cid}/duplicate")
+async def duplicate_catalog(cid: str, body: DuplicateIn, user=Depends(roles("owner"))):
+    src = await get_or_404("catalog", cid)
+    b = await get_brand(body.brand)
+    doc = {**src, "id": new_id(), "brand": b["id"], "active": True, "created_at": now()}
+    doc.pop("archived_at", None)
+    if doc.get("vertical") not in b.get("verticals", []):
+        doc["vertical"] = (b.get("verticals") or [b["name"]])[0]
+    if body.brand == src["brand"]:
+        doc["name"] = src["name"] + " (copy)"
+    await db.catalog.insert_one(doc)
+    return clean(doc)
+
+
+class BulkPriceIn(BaseModel):
+    brand: str
+    category: str = ""
+    percent: float
+    round_to: int = 1
+
+
+@app.post("/api/catalog/bulk-price")
+async def bulk_price(body: BulkPriceIn, user=Depends(roles("owner"))):
+    await get_brand(body.brand)
+    if body.percent == 0 or abs(body.percent) > 200:
+        raise HTTPException(400, "Percent must be between -200 and 200, and not zero")
+    q: dict = {"brand": body.brand, "active": True}
+    if body.category:
+        q["category"] = body.category
+    step = max(int(body.round_to or 1), 1)
+    f = 1 + body.percent / 100
+    rnd = lambda x: round(round(x * f / step) * step, 2) if x else x
+    changed = 0
+    async for it in db.catalog.find(q):
+        vs = []
+        for v in it.get("variants", []):
+            v = dict(v)
+            v["price"] = rnd(v.get("price") or 0)
+            if v.get("urgent_price"):
+                v["urgent_price"] = rnd(v["urgent_price"])
+            v["slabs"] = [{**s, "price": rnd(s.get("price") or 0)} for s in v.get("slabs") or []]
+            vs.append(v)
+        await db.catalog.update_one({"_id": it["_id"]}, {"$set": {"variants": vs}})
+        changed += 1
+    return {"ok": True, "items_updated": changed}
+
+
+# ---------- customers (shared across brands) ----------
 class CustomerIn(BaseModel):
     name: str
     mobile: str = ""
@@ -319,7 +497,9 @@ async def list_customers(q: str = "", user=Depends(roles(*STAFF_MONEY))):
 @app.get("/api/customers/{cid}")
 async def get_customer(cid: str, user=Depends(roles(*STAFF_MONEY))):
     c = await get_or_404("customers", cid)
-    c["orders"] = await find_all("orders", {"customer_id": cid}, sort=("created_at", -1))
+    c["orders"] = await find_all("orders", {"customer_id": cid, "brand": {"$in": user["brands"]}},
+                                 sort=("created_at", -1))
+    c["brands_used"] = sorted({o["brand"] for o in c["orders"]})
     return c
 
 
@@ -340,29 +520,42 @@ async def update_customer(cid: str, body: CustomerIn, user=Depends(roles(*STAFF_
     return await get_or_404("customers", cid)
 
 
+@app.delete("/api/customers/{cid}")
+async def delete_customer(cid: str, user=Depends(roles("owner"))):
+    if await db.orders.count_documents({"customer_id": cid}):
+        raise HTTPException(409, "This customer has orders, so they can't be deleted.")
+    await db.customers.delete_one({"id": cid})
+    return {"ok": True}
+
+
 # ---------- enquiries ----------
 class EnquiryIn(BaseModel):
     name: str
     mobile: str = ""
+    brand: str = "delume"
     source: str = ""
     interest: str = ""
-    vertical: str = "delumé Studios"
+    vertical: str = ""
     event_date: str = ""
     budget: float = 0
     status: str = "new"
     follow_up_date: str = ""
     notes: str = ""
     lost_reason: str = ""
+    referred_by_brand: str = ""
 
 
 @app.get("/api/enquiries")
-async def list_enquiries(status: str = "", user=Depends(roles(*STAFF_MONEY))):
-    q = {"status": status} if status else {}
+async def list_enquiries(status: str = "", brand: str = "", user=Depends(roles(*STAFF_MONEY))):
+    q: dict = {"brand": {"$in": brand_scope(user, brand)}}
+    if status:
+        q["status"] = status
     return await find_all("enquiries", q, sort=("created_at", -1), limit=500)
 
 
 @app.post("/api/enquiries")
 async def create_enquiry(body: EnquiryIn, user=Depends(roles(*STAFF_MONEY))):
+    await get_brand(body.brand)
     doc = {"id": new_id(), **body.model_dump(), "created_by": user["id"], "created_at": now()}
     await db.enquiries.insert_one(doc)
     return clean(doc)
@@ -383,7 +576,7 @@ async def convert_enquiry(eid: str, user=Depends(roles(*STAFF_MONEY))):
                 "source": e.get("source", ""), "occasions": [], "notes": e.get("notes", ""), "created_at": now()}
         await db.customers.insert_one(cust)
     await db.enquiries.update_one({"id": eid}, {"$set": {"status": "converted", "customer_id": cust["id"]}})
-    return {"customer_id": cust["id"], "enquiry": await get_or_404("enquiries", eid)}
+    return {"customer_id": cust["id"], "brand": e.get("brand", "delume"), "enquiry": await get_or_404("enquiries", eid)}
 
 
 # ---------- orders ----------
@@ -403,7 +596,8 @@ class OrderItem(BaseModel):
 
 class OrderIn(BaseModel):
     customer_id: str
-    vertical: str = "delumé Studios"
+    brand: str = "delume"
+    vertical: str = ""
     items: List[OrderItem]
     discount: float = 0
     event_date: str = ""
@@ -424,9 +618,26 @@ def totals(items, discount):
     return round(sub, 2), total
 
 
+async def validate_order(body: OrderIn, user, items, subtotal):
+    b = await get_brand(body.brand)
+    check_brand_access(user, body.brand)
+    ids = [i["item_id"] for i in items if i.get("item_id")]
+    if ids:
+        async for it in db.catalog.find({"id": {"$in": ids}}):
+            if it.get("brand") != body.brand:
+                raise HTTPException(400, f"\"{it['name']}\" belongs to the other outlet and can't be "
+                                         f"sold on a {b['name']} order.")
+    limit = float(b.get("discount_limit_pct") or 0)
+    if user["role"] != "owner" and subtotal > 0 and float(body.discount or 0) > subtotal * limit / 100 + 0.01:
+        raise HTTPException(403, f"Discounts above {limit:g}% at {b['name']} need owner approval")
+    vertical = body.vertical if body.vertical in b.get("verticals", []) else (b.get("verticals") or [b["name"]])[0]
+    return b, vertical
+
+
 @app.get("/api/orders")
-async def list_orders(stage: str = "", customer_id: str = "", q: str = "", user=Depends(current_user)):
-    query: dict = {}
+async def list_orders(stage: str = "", customer_id: str = "", q: str = "", brand: str = "",
+                      user=Depends(current_user)):
+    query: dict = {"brand": {"$in": brand_scope(user, brand)}}
     if stage == "active":
         query["stage"] = {"$nin": ["quoted", "closed", "cancelled", "delivered"]}
     elif stage:
@@ -443,6 +654,7 @@ async def list_orders(stage: str = "", customer_id: str = "", q: str = "", user=
 @app.get("/api/orders/{oid}")
 async def get_order(oid: str, user=Depends(current_user)):
     o = await get_or_404("orders", oid)
+    check_brand_access(user, o.get("brand", "delume"))
     o["payments"] = await find_all("payments", {"order_id": oid}, sort=("created_at", 1)) \
         if user["role"] in STAFF_MONEY else []
     o["bookings"] = await find_all("bookings", {"order_id": oid}, sort=("date", 1))
@@ -457,11 +669,12 @@ async def create_order(body: OrderIn, user=Depends(roles(*STAFF_MONEY))):
     if not items:
         raise HTTPException(400, "Add at least one item")
     subtotal, total = totals(items, body.discount)
+    b, vertical = await validate_order(body, user, items, subtotal)
     stage = "delivered" if body.counter else (body.stage if body.stage in STAGES else "quoted")
     doc = {
-        "id": new_id(), "order_no": await next_order_no(), "customer_id": cust["id"],
+        "id": new_id(), "order_no": await next_order_no(b["id"]), "brand": b["id"], "customer_id": cust["id"],
         "customer_name": cust["name"], "customer_mobile": cust.get("mobile", ""),
-        "vertical": body.vertical, "items": items, "discount": body.discount, "subtotal": subtotal,
+        "vertical": vertical, "items": items, "discount": body.discount, "subtotal": subtotal,
         "total": total, "paid": 0.0, "balance": total, "stage": stage, "counter": body.counter,
         "stage_history": [{"stage": stage, "at": now(), "by": user["name"]}],
         "event_date": body.event_date, "due_date": body.due_date, "notes": body.notes, "links": body.links,
@@ -476,13 +689,12 @@ async def create_order(body: OrderIn, user=Depends(roles(*STAFF_MONEY))):
 @app.put("/api/orders/{oid}")
 async def update_order(oid: str, body: OrderIn, user=Depends(roles(*STAFF_MONEY))):
     o = await get_or_404("orders", oid)
+    body.brand = o.get("brand", "delume")  # an order never changes outlet
     items = [i.model_dump() for i in body.items]
     subtotal, total = totals(items, body.discount)
-    s = await settings()
-    if user["role"] != "owner" and subtotal > 0 and body.discount > subtotal * 0.10:
-        raise HTTPException(403, "Discount above 10% needs owner approval")
+    _, vertical = await validate_order(body, user, items, subtotal)
     await db.orders.update_one({"id": oid}, {"$set": {
-        "vertical": body.vertical, "items": items, "discount": body.discount, "subtotal": subtotal,
+        "vertical": vertical, "items": items, "discount": body.discount, "subtotal": subtotal,
         "total": total, "balance": round(total - o["paid"], 2), "event_date": body.event_date,
         "due_date": body.due_date, "notes": body.notes, "links": body.links}})
     return await get_order(oid, user)
@@ -491,6 +703,7 @@ async def update_order(oid: str, body: OrderIn, user=Depends(roles(*STAFF_MONEY)
 class StageIn(BaseModel):
     stage: str
     override: bool = False
+    reason: str = ""
 
 
 @app.post("/api/orders/{oid}/stage")
@@ -498,9 +711,10 @@ async def move_stage(oid: str, body: StageIn, user=Depends(current_user)):
     if body.stage not in STAGES:
         raise HTTPException(400, "Unknown stage")
     o = await get_or_404("orders", oid)
+    check_brand_access(user, o.get("brand", "delume"))
     s = await settings()
     is_owner = user["role"] == "owner"
-    if body.stage in ("cancelled",) and user["role"] not in STAFF_MONEY:
+    if body.stage == "cancelled" and user["role"] not in STAFF_MONEY:
         raise HTTPException(403, "Only front desk or owner can cancel")
     if body.stage == "booked" and o["stage"] == "quoted":
         need = o["total"] * float(s["advance_pct"]) / 100
@@ -511,7 +725,7 @@ async def move_stage(oid: str, body: StageIn, user=Depends(current_user)):
         raise HTTPException(400, f"Balance of ₹{o['balance']:,.0f} must be paid before {body.stage}. "
                                  "Owner can override.")
     hist = o.get("stage_history", []) + [{"stage": body.stage, "at": now(), "by": user["name"],
-                                          "override": body.override}]
+                                          "override": body.override, "reason": body.reason}]
     await db.orders.update_one({"id": oid}, {"$set": {"stage": body.stage, "stage_history": hist}})
     return await get_order(oid, user)
 
@@ -528,11 +742,13 @@ class PaymentIn(BaseModel):
 
 async def add_payment_internal(order_id, amount, mode, ptype, note, user, pdate=""):
     o = await get_or_404("orders", order_id)
-    count = await db.payments.count_documents({})
-    doc = {"id": new_id(), "receipt_no": f"RC-{count + 1:05d}", "order_id": order_id,
-           "order_no": o["order_no"], "customer_id": o["customer_id"], "customer_name": o["customer_name"],
-           "amount": round(amount, 2), "mode": mode, "type": ptype, "note": note,
-           "date": pdate or today(), "by": user["name"], "created_at": now()}
+    brand = o.get("brand", "delume")
+    count = await db.payments.count_documents({"brand": brand})
+    b = await get_brand(brand)
+    doc = {"id": new_id(), "receipt_no": f"{b['prefix']}-RC-{count + 1:05d}", "order_id": order_id,
+           "brand": brand, "order_no": o["order_no"], "customer_id": o["customer_id"],
+           "customer_name": o["customer_name"], "amount": round(amount, 2), "mode": mode, "type": ptype,
+           "note": note, "date": pdate or today(), "by": user["name"], "created_at": now()}
     await db.payments.insert_one(doc)
     paid = round(o["paid"] + amount, 2)
     await db.orders.update_one({"id": order_id}, {"$set": {"paid": paid, "balance": round(o["total"] - paid, 2)}})
@@ -543,14 +759,16 @@ async def add_payment_internal(order_id, amount, mode, ptype, note, user, pdate=
 async def add_payment(body: PaymentIn, user=Depends(roles(*STAFF_MONEY))):
     if body.amount <= 0:
         raise HTTPException(400, "Amount must be more than zero")
+    o = await get_or_404("orders", body.order_id)
+    check_brand_access(user, o.get("brand", "delume"))
     return await add_payment_internal(body.order_id, body.amount, body.mode, body.type, body.note, user, body.date)
 
 
 @app.get("/api/payments")
-async def list_payments(start: str = "", end: str = "", user=Depends(roles(*STAFF_MONEY))):
-    q = {}
+async def list_payments(start: str = "", end: str = "", brand: str = "", user=Depends(roles(*STAFF_MONEY))):
+    q: dict = {"brand": {"$in": brand_scope(user, brand)}}
     if start or end:
-        q["date"] = {k: v for k, v in (("$gte", start), ("$lte", end)) if v}
+        q["date"] = date_range(start, end)
     return await find_all("payments", q, sort=("created_at", -1), limit=1000)
 
 
@@ -567,6 +785,7 @@ async def delete_payment(pid: str, user=Depends(roles("owner"))):
 # ---------- bookings ----------
 class BookingIn(BaseModel):
     order_id: str = ""
+    brand: str = "delume"
     title: str = ""
     date: str
     start: str = "10:00"
@@ -577,10 +796,10 @@ class BookingIn(BaseModel):
 
 
 async def check_clash(body, exclude=None):
-    q = {"date": body.date, "crew": {"$in": body.crew}} if body.crew else None
-    if not q:
+    """Crew are shared across outlets, so a clash is checked across both brands."""
+    if not body.crew:
         return
-    async for b in db.bookings.find(q):
+    async for b in db.bookings.find({"date": body.date, "crew": {"$in": body.crew}}):
         if exclude and b["id"] == exclude:
             continue
         if body.start < b["end"] and b["start"] < body.end:
@@ -589,22 +808,24 @@ async def check_clash(body, exclude=None):
 
 
 @app.get("/api/bookings")
-async def list_bookings(start: str = "", end: str = "", mine: bool = False, user=Depends(current_user)):
-    q: dict = {}
+async def list_bookings(start: str = "", end: str = "", brand: str = "", user=Depends(current_user)):
+    q: dict = {"brand": {"$in": brand_scope(user, brand)}}
     if start or end:
-        q["date"] = {k: v for k, v in (("$gte", start), ("$lte", end)) if v}
-    if mine or user["role"] in ("photographer", "editor"):
+        q["date"] = date_range(start, end)
+    if user["role"] in ("photographer", "editor"):
         q["crew"] = user["id"]
     return await find_all("bookings", q, sort=("date", 1), limit=1000)
 
 
 @app.post("/api/bookings")
 async def create_booking(body: BookingIn, user=Depends(roles(*STAFF_MONEY))):
-    await check_clash(body)
     title = body.title
-    if body.order_id and not title:
+    if body.order_id:
         o = await get_or_404("orders", body.order_id)
-        title = f"{o['order_no']} · {o['customer_name']}"
+        body.brand = o.get("brand", "delume")
+        title = title or f"{o['order_no']} · {o['customer_name']}"
+    check_brand_access(user, body.brand)
+    await check_clash(body)
     doc = {"id": new_id(), **body.model_dump(), "title": title, "created_at": now()}
     await db.bookings.insert_one(doc)
     return clean(doc)
@@ -612,6 +833,8 @@ async def create_booking(body: BookingIn, user=Depends(roles(*STAFF_MONEY))):
 
 @app.put("/api/bookings/{bid}")
 async def update_booking(bid: str, body: BookingIn, user=Depends(roles(*STAFF_MONEY))):
+    old = await get_or_404("bookings", bid)
+    body.brand = old.get("brand", body.brand)
     await check_clash(body, exclude=bid)
     await db.bookings.update_one({"id": bid}, {"$set": body.model_dump()})
     return await get_or_404("bookings", bid)
@@ -631,7 +854,8 @@ class ExpenseIn(BaseModel):
     mode: str = "cash"
     vendor: str = ""
     order_id: str = ""
-    vertical: str = "delumé Studios"
+    brand: str = "shared"  # delume | photoplus | shared
+    vertical: str = ""
     note: str = ""
 
 
@@ -641,17 +865,24 @@ async def expense_categories(user=Depends(roles(*STAFF_MONEY))):
 
 
 @app.get("/api/expenses")
-async def list_expenses(start: str = "", end: str = "", user=Depends(roles(*STAFF_MONEY))):
-    q = {}
+async def list_expenses(start: str = "", end: str = "", brand: str = "", user=Depends(roles(*STAFF_MONEY))):
+    scope = brand_scope(user, brand)
+    q: dict = {"brand": {"$in": scope + ["shared"]}}
     if start or end:
-        q["date"] = {k: v for k, v in (("$gte", start), ("$lte", end)) if v}
+        q["date"] = date_range(start, end)
     return await find_all("expenses", q, sort=("date", -1), limit=1000)
 
 
 @app.post("/api/expenses")
 async def create_expense(body: ExpenseIn, user=Depends(roles(*STAFF_MONEY))):
+    brand = body.brand
+    if body.order_id:
+        o = await get_or_404("orders", body.order_id)
+        brand = o.get("brand", "delume")
+    if brand != "shared":
+        check_brand_access(user, brand)
     cat = await db.expense_categories.find_one({"name": body.category})
-    doc = {"id": new_id(), **body.model_dump(), "date": body.date or today(),
+    doc = {"id": new_id(), **body.model_dump(), "brand": brand, "date": body.date or today(),
            "group": (cat or {}).get("group", "operating"), "by": user["name"], "created_at": now()}
     await db.expenses.insert_one(doc)
     return clean(doc)
@@ -676,91 +907,111 @@ def month_range(month: str):
 
 
 @app.get("/api/dashboard")
-async def dashboard(month: str = "", user=Depends(roles(*STAFF_MONEY))):
+async def dashboard(month: str = "", brand: str = "", user=Depends(roles(*STAFF_MONEY))):
+    scope = brand_scope(user, brand)
+    bq = {"brand": {"$in": scope}}
     start, end = month_range(month)
     t = today()
-    sold = await find_all("orders", {"order_date": {"$gte": start, "$lte": end},
+    sold = await find_all("orders", {**bq, "order_date": {"$gte": start, "$lte": end},
                                      "stage": {"$nin": ["quoted", "cancelled"]}})
-    payments = await find_all("payments", {"date": {"$gte": start, "$lte": end}})
-    active = await find_all("orders", {"stage": {"$nin": ["quoted", "cancelled"]}, "balance": {"$gt": 0}})
-    open_orders = await find_all("orders", {"stage": {"$nin": ["quoted", "cancelled", "delivered", "closed"]}})
+    payments = await find_all("payments", {**bq, "date": {"$gte": start, "$lte": end}})
+    active = await find_all("orders", {**bq, "stage": {"$nin": ["quoted", "cancelled"]}, "balance": {"$gt": 0}})
+    open_orders = await find_all("orders", {**bq, "stage": {"$nin": ["quoted", "cancelled", "delivered", "closed"]}})
     overdue = [o for o in open_orders if o.get("due_date") and o["due_date"] < t]
-    todays = await find_all("bookings", {"date": t}, sort=("start", 1))
-    enq_open = await db.enquiries.count_documents({"status": {"$in": ["new", "follow_up"]}})
-    follow_ups = await find_all("enquiries", {"status": {"$in": ["new", "follow_up"]},
+    todays = await find_all("bookings", {**bq, "date": t}, sort=("start", 1))
+    enq_open = await db.enquiries.count_documents({**bq, "status": {"$in": ["new", "follow_up"]}})
+    follow_ups = await find_all("enquiries", {**bq, "status": {"$in": ["new", "follow_up"]},
                                               "follow_up_date": {"$lte": t, "$ne": ""}})
-    quotes_open = await db.orders.count_documents({"stage": "quoted"})
+    quotes_open = await db.orders.count_documents({**bq, "stage": "quoted"})
     stage_counts: dict = {}
     for o in open_orders:
         stage_counts[o["stage"]] = stage_counts.get(o["stage"], 0) + 1
+    by_brand: dict = {}
+    for o in sold:
+        by_brand[o["brand"]] = by_brand.get(o["brand"], 0) + o["total"]
     data = {
         "month": start[:7], "sales": round(sum(o["total"] for o in sold), 2), "orders_count": len(sold),
         "collected": round(sum(p["amount"] for p in payments), 2),
         "pending_dues": round(sum(o["balance"] for o in active), 2), "dues_count": len(active),
         "overdue": overdue[:20], "today_bookings": todays, "open_enquiries": enq_open,
         "follow_ups_due": follow_ups[:20], "open_quotes": quotes_open, "stage_counts": stage_counts,
+        "sales_by_brand": {k: round(v, 2) for k, v in by_brand.items()},
     }
     if user["role"] == "owner":
-        data["pnl"] = await pnl_data(start, end)
+        data["pnl"] = await pnl_data(start, end, scope)
     return data
 
 
-async def pnl_data(start, end):
+async def pnl_data(start, end, scope):
     s = await settings()
-    sold = await find_all("orders", {"order_date": {"$gte": start, "$lte": end},
+    split = {"delume": float(s.get("shared_split_delume_pct", 50)) / 100}
+    split["photoplus"] = 1 - split["delume"]
+    share = sum(split.get(b, 0) for b in scope)  # share of shared costs for this view
+    sold = await find_all("orders", {"brand": {"$in": scope}, "order_date": {"$gte": start, "$lte": end},
                                      "stage": {"$nin": ["quoted", "cancelled"]}})
-    expenses = await find_all("expenses", {"date": {"$gte": start, "$lte": end}})
+    expenses = await find_all("expenses", {"brand": {"$in": scope + ["shared"]},
+                                           "date": {"$gte": start, "$lte": end}})
     gross_sales = sum(o["total"] for o in sold)
     gst_factor = (1 + float(s["gst_rate"]) / 100) if s.get("gst_registered") else 1
     revenue = gross_sales / gst_factor
     by_type: dict = {}
     by_vertical: dict = {}
     by_category: dict = {}
+    by_brand: dict = {}
     for o in sold:
         ratio = (o["total"] / o["subtotal"]) if o.get("subtotal") else 1
         for i in o["items"]:
             amt = i.get("amount", 0) * ratio / gst_factor
             by_type[i.get("line_type", "product")] = by_type.get(i.get("line_type", "product"), 0) + amt
             by_category[i.get("category") or "Other"] = by_category.get(i.get("category") or "Other", 0) + amt
-        by_vertical[o.get("vertical", "delumé Studios")] = by_vertical.get(o.get("vertical", "delumé Studios"), 0) \
-            + o["total"] / gst_factor
-    direct = [e for e in expenses if e.get("group") == "direct"]
-    operating = [e for e in expenses if e.get("group") != "direct"]
-    direct_total = sum(e["amount"] for e in direct)
-    op_total = sum(e["amount"] for e in operating)
+        v = o.get("vertical") or "Other"
+        by_vertical[v] = by_vertical.get(v, 0) + o["total"] / gst_factor
+        by_brand[o["brand"]] = by_brand.get(o["brand"], 0) + o["total"] / gst_factor
+    direct_total = op_total = shared_total = 0.0
     by_exp: dict = {}
     for e in expenses:
-        by_exp[e["category"]] = by_exp.get(e["category"], 0) + e["amount"]
+        amt = e["amount"] * (share if e.get("brand") == "shared" else 1)
+        if e.get("brand") == "shared":
+            shared_total += amt
+        if e.get("group") == "direct":
+            direct_total += amt
+        else:
+            op_total += amt
+        by_exp[e["category"]] = by_exp.get(e["category"], 0) + amt
     gross = revenue - direct_total
     net = gross - op_total
     r = lambda x: round(x, 2)
     return {
-        "start": start, "end": end, "gross_sales": r(gross_sales), "gst": r(gross_sales - revenue),
-        "revenue": r(revenue), "direct_costs": r(direct_total), "gross_profit": r(gross),
-        "gross_margin": r(gross / revenue * 100) if revenue else 0, "operating_expenses": r(op_total),
-        "net_profit": r(net), "net_margin": r(net / revenue * 100) if revenue else 0,
+        "start": start, "end": end, "brands": scope, "gross_sales": r(gross_sales),
+        "gst": r(gross_sales - revenue), "revenue": r(revenue), "direct_costs": r(direct_total),
+        "gross_profit": r(gross), "gross_margin": r(gross / revenue * 100) if revenue else 0,
+        "operating_expenses": r(op_total), "shared_costs_included": r(shared_total),
+        "shared_share_pct": r(share * 100), "net_profit": r(net),
+        "net_margin": r(net / revenue * 100) if revenue else 0,
         "revenue_by_type": {k: r(v) for k, v in by_type.items()},
         "revenue_by_vertical": {k: r(v) for k, v in by_vertical.items()},
+        "revenue_by_brand": {k: r(v) for k, v in by_brand.items()},
         "revenue_by_category": {k: r(v) for k, v in sorted(by_category.items(), key=lambda x: -x[1])},
         "expenses_by_category": {k: r(v) for k, v in sorted(by_exp.items(), key=lambda x: -x[1])},
     }
 
 
 @app.get("/api/pnl")
-async def pnl(month: str = "", user=Depends(roles("owner"))):
+async def pnl(month: str = "", brand: str = "", user=Depends(roles("owner"))):
     start, end = month_range(month)
-    return await pnl_data(start, end)
+    return await pnl_data(start, end, brand_scope(user, brand))
 
 
 @app.get("/api/reports/order-profit")
-async def order_profit(month: str = "", user=Depends(roles("owner"))):
+async def order_profit(month: str = "", brand: str = "", user=Depends(roles("owner"))):
     start, end = month_range(month)
-    orders = await find_all("orders", {"order_date": {"$gte": start, "$lte": end},
+    orders = await find_all("orders", {"brand": {"$in": brand_scope(user, brand)},
+                                       "order_date": {"$gte": start, "$lte": end},
                                        "stage": {"$nin": ["quoted", "cancelled"]}})
     out = []
     for o in orders:
         costs = sum([e["amount"] async for e in db.expenses.find({"order_id": o["id"]})])
-        out.append({"id": o["id"], "order_no": o["order_no"], "customer_name": o["customer_name"],
-                    "vertical": o.get("vertical"), "total": o["total"], "costs": round(costs, 2),
-                    "profit": round(o["total"] - costs, 2)})
+        out.append({"id": o["id"], "order_no": o["order_no"], "brand": o["brand"],
+                    "customer_name": o["customer_name"], "vertical": o.get("vertical"), "total": o["total"],
+                    "costs": round(costs, 2), "profit": round(o["total"] - costs, 2)})
     return sorted(out, key=lambda x: -x["profit"])

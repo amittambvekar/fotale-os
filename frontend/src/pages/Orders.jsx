@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
-  api, inr, fmtDate, useApi, useAuth, toast, priceFor, Modal, Field, VERTICALS, MODES, STAGES,
+  api, inr, fmtDate, useApi, useAuth, useBrand, NeedBrand, BrandPill, toast, priceFor, Modal, Field, MODES, STAGES,
   stageLabel, stagePill, todayStr, waLink,
 } from '../lib.jsx'
 
 export function OrdersList() {
   const { user } = useAuth()
+  const { brand } = useBrand()
   const [sp, setSp] = useSearchParams()
   const stage = sp.get('stage') || 'active'
   const [q, setQ] = useState('')
-  const [orders] = useApi(`/orders?stage=${stage === 'all' ? '' : stage}&q=${encodeURIComponent(q)}`, [stage, q])
+  const [orders] = useApi(`/orders?brand=${brand}&stage=${stage === 'all' ? '' : stage}&q=${encodeURIComponent(q)}`, [stage, q, brand])
   const money = ['owner', 'frontdesk'].includes(user.role)
   const tabs = [['active', 'In progress'], ['quoted', 'Quotes'], ...STAGES.slice(1).map(([k, l]) => [k, l]), ['all', 'All'], ['cancelled', 'Cancelled']]
   return (
@@ -26,7 +27,7 @@ export function OrdersList() {
           orders.map((o) => (
             <Link to={'/orders/' + o.id} key={o.id} className="list-item">
               <div className="grow">
-                <div className="title">{o.order_no} · {o.customer_name}</div>
+                <div className="title">{o.order_no} · {o.customer_name}<BrandPill id={o.brand} /></div>
                 <div className="small muted">{o.items.map((i) => i.name).slice(0, 2).join(', ')}{o.items.length > 2 ? ` +${o.items.length - 2}` : ''}{o.event_date ? ' · ' + fmtDate(o.event_date) : ''}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -136,20 +137,31 @@ export function CustomerPicker({ value, onChange }) {
 
 export function OrderForm() {
   const { id } = useParams()
+  return id ? <OrderFormInner /> : <NeedBrand what="A quote or order"><OrderFormInner /></NeedBrand>
+}
+
+function OrderFormInner() {
+  const { id } = useParams()
   const [sp] = useSearchParams()
   const nav = useNavigate()
-  const [catalog] = useApi('/catalog')
+  const { brand: curBrand, brands } = useBrand()
+  const [orderBrand, setOrderBrand] = useState(id ? null : curBrand)
+  const b = brands.find((x) => x.id === orderBrand)
+  const [catalog] = useApi(orderBrand ? '/catalog?brand=' + orderBrand : null, [orderBrand])
   const [customer, setCustomer] = useState(null)
   const [items, setItems] = useState([])
-  const [f, setF] = useState({ vertical: 'delumé Studios', discount: 0, event_date: '', due_date: '', notes: '' })
+  const [f, setF] = useState({ vertical: '', discount: 0, event_date: '', due_date: '', notes: '' })
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (id) api('/orders/' + id).then((o) => {
+      setOrderBrand(o.brand || 'delume')
       setCustomer({ id: o.customer_id, name: o.customer_name, mobile: o.customer_mobile })
       setItems(o.items); setF({ vertical: o.vertical, discount: o.discount, event_date: o.event_date, due_date: o.due_date, notes: o.notes, links: o.links })
     })
     else if (sp.get('customer')) api('/customers/' + sp.get('customer')).then(setCustomer)
   }, [id])
+  useEffect(() => { if (b && !f.vertical) setF((x) => ({ ...x, vertical: b.verticals?.[0] || '' })) }, [b])
+  if (!b) return <div className="empty">Loading…</div>
   const subtotal = items.reduce((s, i) => s + i.qty * i.price, 0)
   const total = Math.max(subtotal - Number(f.discount || 0), 0)
   const save = async () => {
@@ -157,7 +169,7 @@ export function OrderForm() {
     if (!items.length) return toast('Add at least one item', true)
     setBusy(true)
     try {
-      const body = { ...f, customer_id: customer.id, items, discount: Number(f.discount || 0), links: f.links || {} }
+      const body = { ...f, brand: orderBrand, customer_id: customer.id, items, discount: Number(f.discount || 0), links: f.links || {} }
       const o = id ? await api('/orders/' + id, { method: 'PUT', body }) : await api('/orders', { method: 'POST', body })
       toast(id ? 'Order updated' : 'Quote created')
       nav('/orders/' + o.id)
@@ -166,6 +178,7 @@ export function OrderForm() {
   }
   return (
     <div>
+      <div className="label-caps">{b.name}</div>
       <h1>{id ? 'Edit order' : 'New quote / order'}</h1>
       <h3>Customer</h3>
       <CustomerPicker value={customer} onChange={setCustomer} />
@@ -174,8 +187,8 @@ export function OrderForm() {
       <div className="card"><ItemsTable items={items} onRemove={(idx) => setItems(items.filter((_, i) => i !== idx))} /></div>
       <div className="card">
         <div className="grid g2 stack">
-          <Field label="Vertical"><select value={f.vertical} onChange={(e) => setF({ ...f, vertical: e.target.value })}>{VERTICALS.map((v) => <option key={v}>{v}</option>)}</select></Field>
-          <Field label="Discount (₹)"><input type="number" value={f.discount} onChange={(e) => setF({ ...f, discount: e.target.value })} /></Field>
+          <Field label="Vertical"><select value={f.vertical} onChange={(e) => setF({ ...f, vertical: e.target.value })}>{(b.verticals || []).map((v) => <option key={v}>{v}</option>)}</select></Field>
+          <Field label={`Discount (₹) · staff limit ${b.discount_limit_pct}%`}><input type="number" value={f.discount} onChange={(e) => setF({ ...f, discount: e.target.value })} /></Field>
           <Field label="Shoot / event date"><input type="date" value={f.event_date} onChange={(e) => setF({ ...f, event_date: e.target.value })} /></Field>
           <Field label="Delivery due date"><input type="date" value={f.due_date} onChange={(e) => setF({ ...f, due_date: e.target.value })} /></Field>
         </div>
@@ -192,6 +205,7 @@ export function OrderForm() {
 export function OrderDetail() {
   const { id } = useParams()
   const { user } = useAuth()
+  const { brands } = useBrand()
   const nav = useNavigate()
   const [o, load] = useApi('/orders/' + id)
   const [settings] = useApi('/settings')
@@ -213,11 +227,14 @@ export function OrderDetail() {
   const next = STAGES[curIdx + 1]
   const msg = (kind) => {
     const name = o.customer_name.split(' ')[0]
+    const ob = brands.find((x) => x.id === o.brand) || { name: 'delumé', tagline: '' }
+    const upi = ob.upi_id || settings?.upi_id
+    const sign = `\n\n${ob.tagline ? ob.tagline + ' — ' : '— '}${ob.name}`
     const t = {
-      quote: `Hello ${name}, thank you for choosing delumé! Your quote ${o.order_no} is ${inr(o.total)}. To confirm your booking, an advance of ${inr(o.total * (settings?.advance_pct || 30) / 100)} is needed.${settings?.upi_id ? ' UPI: ' + settings.upi_id : ''}\n\nLife, painted in light. — delumé`,
-      ready: `Hello ${name}, your order ${o.order_no} is ready! ${o.balance > 0 ? `Balance due: ${inr(o.balance)}.${settings?.upi_id ? ' UPI: ' + settings.upi_id : ''}` : ''}\n\nLife, painted in light. — delumé`,
-      reminder: `Hello ${name}, a gentle reminder that ${inr(o.balance)} is pending for order ${o.order_no}.${settings?.upi_id ? ' UPI: ' + settings.upi_id : ''} Thank you! — delumé`,
-      thanks: `Hello ${name}, thank you for choosing delumé! We'd love a Google review and a tag on Instagram. — delumé`,
+      quote: `Hello ${name}, thank you for choosing ${ob.name}! Your quote ${o.order_no} is ${inr(o.total)}. To confirm your booking, an advance of ${inr(o.total * (settings?.advance_pct || 30) / 100)} is needed.${upi ? ' UPI: ' + upi : ''}${sign}`,
+      ready: `Hello ${name}, your order ${o.order_no} is ready! ${o.balance > 0 ? `Balance due: ${inr(o.balance)}.${upi ? ' UPI: ' + upi : ''}` : ''}${sign}`,
+      reminder: `Hello ${name}, a gentle reminder that ${inr(o.balance)} is pending for order ${o.order_no}.${upi ? ' UPI: ' + upi : ''} Thank you!${sign}`,
+      thanks: `Hello ${name}, thank you for choosing ${ob.name}! We'd love a Google review and a tag on Instagram.${sign}`,
     }[kind]
     window.open(waLink(o.customer_mobile, t), '_blank')
   }
@@ -226,7 +243,7 @@ export function OrderDetail() {
     <div>
       <div className="row between">
         <div>
-          <div className="label-caps">{o.vertical}</div>
+          <div className="label-caps">{(brands.find((x) => x.id === o.brand) || {}).name} · {o.vertical}</div>
           <h1 style={{ marginBottom: 4 }}>{o.order_no} · {o.customer_name}</h1>
           <div className="small muted">{o.customer_mobile}{o.event_date ? ' · Shoot ' + fmtDate(o.event_date) : ''}{o.due_date ? ' · Due ' + fmtDate(o.due_date) : ''}</div>
         </div>
@@ -354,8 +371,8 @@ function PaymentModal({ o, onClose, onDone }) {
   )
 }
 
-export function BookingModal({ orderId = '', users, defaultDate, booking, onClose, onDone }) {
-  const [f, setF] = useState(booking || { order_id: orderId, title: '', date: defaultDate || todayStr(), start: '10:00', end: '12:00', location: 'Studio', crew: [], notes: '' })
+export function BookingModal({ orderId = '', brand = 'delume', users, defaultDate, booking, onClose, onDone }) {
+  const [f, setF] = useState(booking || { order_id: orderId, brand, title: '', date: defaultDate || todayStr(), start: '10:00', end: '12:00', location: 'Studio', crew: [], notes: '' })
   const crewUsers = (users || []).filter((u) => ['photographer', 'editor', 'owner', 'frontdesk'].includes(u.role))
   const save = async () => {
     try {
