@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
-  api, inr, fmtDate, useApi, useAuth, useBrand, NeedBrand, BrandPill, toast, priceFor, Modal, Field, MODES, STAGES,
+  api, inr, fmtDate, useApi, useAuth, useBrand, NeedBrand, BrandPill, toast, sendBillWhatsApp, priceFor, Modal, Field, MODES, STAGES,
   stageLabel, stagePill, todayStr, waLink,
 } from '../lib.jsx'
 
@@ -312,9 +312,9 @@ export function OrderDetail() {
         <div className="card">
           <h3>Share and print</h3>
           <div className="row">
+            <button className="btn accent sm" onClick={() => sendBillWhatsApp(o, brands.find((x) => x.id === o.brand))}>{o.stage === 'quoted' ? 'Send quote on WhatsApp' : 'Send bill on WhatsApp'}</button>
             <a className="btn ghost sm" href={'/print/' + id + '?type=quote'} target="_blank">Quote PDF</a>
             <a className="btn ghost sm" href={'/print/' + id + '?type=invoice'} target="_blank">Invoice</a>
-            <button className="btn ghost sm" onClick={() => msg('quote')}>WhatsApp quote</button>
             <button className="btn ghost sm" onClick={() => msg('ready')}>WhatsApp ready</button>
             {o.balance > 0 && <button className="btn ghost sm" onClick={() => msg('reminder')}>Payment reminder</button>}
             <button className="btn ghost sm" onClick={() => msg('thanks')}>Thank you + review</button>

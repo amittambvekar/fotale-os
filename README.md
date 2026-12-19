@@ -43,3 +43,7 @@ or backend `uvicorn main:app --reload` (needs MongoDB) and frontend `npm run dev
 - Stock reaches an outlet's P&L only when it is sent there ("Material consumed"), so nothing is counted twice.
 - Old shared expenses are split once by the old shared-cost percentage when this version first starts.
 - Catalog items used on past orders can only be archived; unused items can be deleted.
+
+## Day closing and WhatsApp bills
+- Day closing (per outlet): opening cash (yesterday's count) + cash sales + cash in − cash out − cash expenses = expected cash; count notes, record short/excess with a note, check UPI. A closed day accepts no more sales or cash entries until the owner reopens it.
+- Every order has a private bill link (`/b/<token>`, no login). "Send bill on WhatsApp" opens WhatsApp to the customer with the bill summary and that link.

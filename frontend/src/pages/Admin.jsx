@@ -306,7 +306,7 @@ export function More() {
   const money = ['owner', 'frontdesk'].includes(user.role)
   const owner = user.role === 'owner'
   const links = [
-    ...(money ? [['/enquiries', 'Enquiries'], ['/customers', 'Customers'], ['/expenses', 'Expenses']] : []),
+    ...(money ? [['/closing', 'Day closing'], ['/enquiries', 'Enquiries'], ['/customers', 'Customers'], ['/expenses', 'Expenses']] : []),
     ...(owner ? [['/pnl', 'Profit & loss'], ['/purchases', 'Purchases (central)'], ['/catalog', 'Catalog & prices'], ['/team', 'Team'], ['/settings', 'Settings']] : []),
     ...(user.role === 'purchase' ? [['/purchases', 'Purchases']] : []),
   ]

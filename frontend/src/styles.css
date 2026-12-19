@@ -166,3 +166,8 @@ html[data-brand="photoplus"] h1, html[data-brand="photoplus"] h2, html[data-bran
 .menu-item { display: block; width: 100%; text-align: left; border: 0; background: transparent; font: inherit; font-size: 14px; padding: 9px 12px; border-radius: 8px; cursor: pointer; color: var(--ink); }
 .menu-item:hover { background: var(--ivory); }
 .menu-item.danger { color: var(--bad); }
+@media (max-width: 560px) {
+  .print { padding: 18px; }
+  .print .head { flex-direction: column; gap: 12px; }
+  .print .head > div:last-child { text-align: left !important; }
+}

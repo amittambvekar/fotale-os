@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { api, inr, useApi, useBrand, NeedBrand, toast, priceFor, Field, MODES } from '../lib.jsx'
+import { api, inr, useApi, useBrand, NeedBrand, toast, priceFor, Field, MODES, sendBillWhatsApp } from '../lib.jsx'
 import { ItemPicker, ItemsTable } from './Orders.jsx'
 
 // One-tap buttons per outlet (by catalog item name).
@@ -22,6 +22,7 @@ function CounterInner() {
   const [discount, setDiscount] = useState(0)
   const [lead, setLead] = useState({ on: false, interest: 'Newborn', note: '' })
   const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(null) // last completed sale
   const quick = useMemo(() => (catalog || []).filter((c) => (QUICK[b.id] || []).includes(c.name)), [catalog, b.id])
   const studio = brands.find((x) => x.id === 'delume')
 
@@ -58,12 +59,13 @@ function CounterInner() {
         await api('/enquiries', { method: 'POST', body: { brand: 'delume', name: cust.name, mobile: cust.mobile, source: 'Photoplus referral', referred_by_brand: b.id, interest: lead.interest, notes: lead.note, status: 'new' } })
       }
       toast(`Paid ${inr(total)} · ${o.order_no}${lead.on ? ' · lead sent to delumé' : ''}`)
+      setDone({ o, mobile: cust.mobile, lead: lead.on })
       setItems([]); setCust({ name: '', mobile: '' }); setDiscount(0); setLead({ on: false, interest: 'Newborn', note: '' })
-      if (window.confirm('Sale saved. Print bill?')) window.open('/print/' + o.id + '?type=invoice', '_blank')
     } catch (e) { toast(e.message, true) }
     setBusy(false)
   }
 
+  if (done) return <SaleDone done={done} b={b} onNext={() => setDone(null)} />
   return (
     <div>
       <div className="label-caps">{b.name}</div>
@@ -110,6 +112,30 @@ function CounterInner() {
         <div className="row between">
           <div style={{ fontFamily: 'var(--serif)', fontSize: 28 }}>{inr(total)}</div>
           <button className="btn accent" onClick={checkout} disabled={busy || !items.length}>{busy ? 'Saving…' : 'Take payment & close'}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function SaleDone({ done, b, onNext }) {
+  const [mobile, setMobile] = useState(done.mobile || '')
+  const [sent, setSent] = useState(false)
+  const o = done.o
+  const send = async () => { if (await sendBillWhatsApp(o, b, mobile)) setSent(true) }
+  return (
+    <div style={{ maxWidth: 520, margin: '20px auto' }}>
+      <div className="card" style={{ textAlign: 'center', padding: 26 }}>
+        <div className="label-caps">{b.name} · sale complete</div>
+        <div style={{ fontFamily: 'var(--serif)', fontSize: 40, margin: '8px 0' }}>{inr(o.total)}</div>
+        <div className="muted">{o.order_no} · paid by {(o.payments?.[0]?.mode || '').toUpperCase()}{done.lead ? ' · lead sent to delumé' : ''}</div>
+        <div style={{ textAlign: 'left', marginTop: 18 }}>
+          <Field label="Customer WhatsApp number"><input value={mobile} inputMode="numeric" onChange={(e) => setMobile(e.target.value)} placeholder="10-digit mobile" /></Field>
+        </div>
+        <button className="btn accent block" onClick={send} disabled={!mobile} style={{ padding: 13, fontSize: 16 }}>{sent ? 'Sent ✓ — send again' : 'Send bill on WhatsApp'}</button>
+        <div className="row" style={{ marginTop: 10 }}>
+          <a className="btn ghost" style={{ flex: 1, justifyContent: 'center' }} href={'/print/' + o.id + '?type=invoice'} target="_blank">Print bill</a>
+          <button className="btn" style={{ flex: 1, justifyContent: 'center' }} onClick={onNext}>Next sale →</button>
         </div>
       </div>
     </div>

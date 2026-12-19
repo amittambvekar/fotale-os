@@ -8,7 +8,8 @@ import Calendar from './pages/Calendar.jsx'
 import { Enquiries, Customers, CustomerDetail } from './pages/Crm.jsx'
 import { Expenses, Pnl } from './pages/Money.jsx'
 import { Catalog, Team, Settings, More } from './pages/Admin.jsx'
-import PrintOrder from './pages/Print.jsx'
+import PrintOrder, { PublicBill } from './pages/Print.jsx'
+import Closing from './pages/Closing.jsx'
 import Purchases from './pages/Purchases.jsx'
 
 const money = ['owner', 'frontdesk']
@@ -67,7 +68,7 @@ function Shell({ user, logout, brands, brand, setBrand, children }) {
   const isBuyer = user.role === 'purchase'
   const current = brands.find((b) => b.id === brand)
   const side = isBuyer ? [['/purchases', 'Purchases']] : [
-    ...(isMoney ? [['/', 'Dashboard'], ['/counter', 'Counter sale']] : []),
+    ...(isMoney ? [['/', 'Dashboard'], ['/counter', 'Counter sale'], ['/closing', 'Day closing']] : []),
     ['/orders', 'Orders'], ['/calendar', 'Calendar'],
     ...(isMoney ? [['/enquiries', 'Enquiries'], ['/customers', 'Customers'], ['/expenses', 'Expenses']] : []),
     ...(isOwner ? [['/pnl', 'P&L'], ['/purchases', 'Purchases · central'], ['/catalog', 'Catalog'], ['/team', 'Team'], ['/settings', 'Settings']] : []),
@@ -120,6 +121,7 @@ export default function App() {
   useEffect(() => { document.documentElement.dataset.brand = brand }, [brand])
   const logout = () => { localStorage.removeItem('delume_token'); setUser(null); setBrands(null); nav('/login') }
 
+  if (loc.pathname.startsWith('/b/')) return <Routes><Route path="/b/:token" element={<PublicBill />} /></Routes>
   if (user === undefined) return <div className="empty">Loading…</div>
   if (!user) return <><Routes><Route path="*" element={<Login onLogin={(u) => { setUser(u); nav('/') }} />} /></Routes><Toaster /></>
   if (!brands) return <div className="empty">Loading…</div>
@@ -155,6 +157,7 @@ export default function App() {
           <Route path="/more" element={<More />} />
           {isMoney && <>
             <Route path="/counter" element={<Counter />} />
+            <Route path="/closing" element={<Closing />} />
             <Route path="/enquiries" element={<Enquiries />} />
             <Route path="/customers" element={<Customers />} />
             <Route path="/customers/:id" element={<CustomerDetail />} />

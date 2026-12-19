@@ -220,8 +220,14 @@ async def migrate():
         b = [x for x in (u.get("brands") or []) if x in BRAND_IDS]
         if len(b) != 1:
             await db.users.update_one({"_id": u["_id"]}, {"$set": {"brands": b[:1] or ["delume"]}})
+    async for o in db.orders.find({"share_token": {"$exists": False}}):
+        await db.orders.update_one({"_id": o["_id"]}, {"$set": {"share_token": share_token()}})
     if not await db.expense_categories.find_one({"name": "Material consumed"}):
         await db.expense_categories.insert_one({"id": new_id(), "name": "Material consumed", "group": "direct"})
+
+
+def share_token():
+    return uuid.uuid4().hex[:16] + uuid.uuid4().hex[:8]
 
 
 async def next_order_no(brand):
@@ -692,6 +698,8 @@ async def create_order(body: OrderIn, user=Depends(roles(*STAFF_MONEY))):
         raise HTTPException(400, "Add at least one item")
     subtotal, total = totals(items, body.discount)
     b, vertical = await validate_order(body, user, items, subtotal)
+    if body.counter and total > 0:
+        await ensure_day_open(b["id"], today())
     stage = "delivered" if body.counter else (body.stage if body.stage in STAGES else "quoted")
     doc = {
         "id": new_id(), "order_no": await next_order_no(b["id"]), "brand": b["id"], "customer_id": cust["id"],
@@ -700,7 +708,7 @@ async def create_order(body: OrderIn, user=Depends(roles(*STAFF_MONEY))):
         "total": total, "paid": 0.0, "balance": total, "stage": stage, "counter": body.counter,
         "stage_history": [{"stage": stage, "at": now(), "by": user["name"]}],
         "event_date": body.event_date, "due_date": body.due_date, "notes": body.notes, "links": body.links,
-        "created_by": user["id"], "created_at": now(), "order_date": today(),
+        "created_by": user["id"], "created_at": now(), "order_date": today(), "share_token": share_token(),
     }
     await db.orders.insert_one(doc)
     if body.counter and total > 0:
@@ -762,9 +770,17 @@ class PaymentIn(BaseModel):
     date: str = ""
 
 
+async def ensure_day_open(brand, day):
+    if await db.closings.find_one({"brand": brand, "date": day}):
+        b = await get_brand(brand)
+        raise HTTPException(400, f"{b['name']} counter for {day} is already closed. Ask the owner to reopen it, "
+                                 "or record this on today's date.")
+
+
 async def add_payment_internal(order_id, amount, mode, ptype, note, user, pdate=""):
     o = await get_or_404("orders", order_id)
     brand = o.get("brand", "delume")
+    await ensure_day_open(brand, pdate or today())
     count = await db.payments.count_documents({"brand": brand})
     b = await get_brand(brand)
     doc = {"id": new_id(), "receipt_no": f"{b['prefix']}-RC-{count + 1:05d}", "order_id": order_id,
@@ -903,6 +919,8 @@ async def create_expense(body: ExpenseIn, user=Depends(roles(*STAFF_MONEY))):
     if brand not in BRAND_IDS:
         raise HTTPException(400, "Choose which outlet this expense belongs to")
     check_brand_access(user, brand)
+    if body.mode == "cash":
+        await ensure_day_open(brand, body.date or today())
     cat = await db.expense_categories.find_one({"name": body.category})
     doc = {"id": new_id(), **body.model_dump(), "brand": brand, "date": body.date or today(),
            "group": (cat or {}).get("group", "operating"), "by": user["name"], "created_at": now()}
@@ -1492,3 +1510,160 @@ async def purchases_summary(month: str = "", user=Depends(roles(*PURCHASERS))):
         "low_stock": [i for i in stock if i["low"] and i.get("active", True)],
         "issued_by_brand": {k: r(v) for k, v in issued_by_brand.items()},
     }
+
+
+# =====================================================================
+# Public bill link (sent to customers on WhatsApp; no login needed)
+# =====================================================================
+@app.get("/api/public/bill/{token}")
+async def public_bill(token: str):
+    if len(token) < 20:
+        raise HTTPException(404, "Bill not found")
+    o = await db.orders.find_one({"share_token": token})
+    if not o:
+        raise HTTPException(404, "Bill not found")
+    b = await get_brand(o.get("brand", "delume"))
+    s = await settings()
+    keep = ("order_no", "order_date", "customer_name", "subtotal", "discount", "total", "paid", "balance",
+            "event_date", "due_date", "stage", "brand", "counter")
+    order = {k: o.get(k) for k in keep}
+    order["items"] = [{k: i.get(k) for k in ("name", "variant", "qty", "price", "urgent")} for i in o.get("items", [])]
+    brand = {k: b.get(k, "") for k in ("id", "name", "tagline", "descriptor", "address", "phone", "upi_id", "logo")}
+    names = [x["name"] for x in await find_all("brands")]
+    biz = s.get("business_name", "")
+    return {"order": order, "brand": brand,
+            "settings": {"business_name": "" if biz in names else biz, "gstin": s.get("gstin", ""),
+                         "gst_registered": s.get("gst_registered", False), "gst_rate": s.get("gst_rate", 18),
+                         "advance_pct": s.get("advance_pct", 30)}}
+
+
+@app.get("/api/orders/{oid}/share")
+async def order_share(oid: str, user=Depends(roles(*STAFF_MONEY))):
+    o = await get_or_404("orders", oid)
+    check_brand_access(user, o.get("brand", "delume"))
+    tok = o.get("share_token")
+    if not tok:
+        tok = share_token()
+        await db.orders.update_one({"id": oid}, {"$set": {"share_token": tok}})
+    return {"token": tok}
+
+
+# =====================================================================
+# Daily cash & counter closing (per outlet)
+# =====================================================================
+class CashMoveIn(BaseModel):
+    brand: str
+    type: str  # in | out
+    amount: float
+    reason: str
+    date: str = ""
+
+
+@app.get("/api/cash-moves")
+async def list_cash_moves(brand: str, date: str = "", user=Depends(roles(*STAFF_MONEY))):
+    check_brand_access(user, brand)
+    return await find_all("cash_moves", {"brand": brand, "date": date or today()}, sort=("created_at", 1))
+
+
+@app.post("/api/cash-moves")
+async def add_cash_move(body: CashMoveIn, user=Depends(roles(*STAFF_MONEY))):
+    check_brand_access(user, body.brand)
+    if body.type not in ("in", "out") or body.amount <= 0:
+        raise HTTPException(400, "Enter a cash in or cash out amount")
+    if not body.reason:
+        raise HTTPException(400, "Give a reason")
+    d = body.date or today()
+    await ensure_day_open(body.brand, d)
+    doc = {"id": new_id(), "brand": body.brand, "date": d, "type": body.type, "amount": round(body.amount, 2),
+           "reason": body.reason, "by": user["name"], "created_at": now()}
+    await db.cash_moves.insert_one(doc)
+    return clean(doc)
+
+
+@app.delete("/api/cash-moves/{mid}")
+async def delete_cash_move(mid: str, user=Depends(roles("owner"))):
+    m = await get_or_404("cash_moves", mid)
+    await ensure_day_open(m["brand"], m["date"])
+    await db.cash_moves.delete_one({"id": mid})
+    return {"ok": True}
+
+
+async def day_figures(brand, day):
+    prev = await db.closings.find({"brand": brand, "date": {"$lt": day}}).sort("date", -1).limit(1).to_list(1)
+    opening = float(prev[0]["counted_cash"]) if prev else 0.0
+    pays = await find_all("payments", {"brand": brand, "date": day})
+    by_mode = {m: 0.0 for m in ("cash", "upi", "card", "bank")}
+    for p in pays:
+        by_mode[p.get("mode", "cash")] = by_mode.get(p.get("mode", "cash"), 0) + p["amount"]
+    exps = await find_all("expenses", {"brand": brand, "date": day, "mode": "cash"})
+    cash_exp = sum(e["amount"] for e in exps if not e.get("source"))
+    moves = await find_all("cash_moves", {"brand": brand, "date": day}, sort=("created_at", 1))
+    cin = sum(m["amount"] for m in moves if m["type"] == "in")
+    cout = sum(m["amount"] for m in moves if m["type"] == "out")
+    orders = await find_all("orders", {"brand": brand, "order_date": day, "stage": {"$ne": "cancelled"}})
+    r = lambda x: round(x, 2)
+    return {
+        "brand": brand, "date": day, "previous_close_date": prev[0]["date"] if prev else "",
+        "opening_cash": r(opening), "cash_sales": r(by_mode["cash"]), "cash_in": r(cin), "cash_out": r(cout),
+        "cash_expenses": r(cash_exp),
+        "expected_cash": r(opening + by_mode["cash"] + cin - cout - cash_exp),
+        "upi": r(by_mode["upi"]), "card": r(by_mode["card"]), "bank": r(by_mode["bank"]),
+        "total_collected": r(sum(by_mode.values())), "payments_count": len(pays),
+        "bills_count": len([o for o in orders if o.get("counter")]), "new_orders_count": len(orders),
+        "sales_value": r(sum(o["total"] for o in orders if o["stage"] != "quoted")),
+        "moves": moves, "cash_expense_list": [e for e in exps if not e.get("source")],
+    }
+
+
+@app.get("/api/closing")
+async def closing_preview(brand: str, date: str = "", user=Depends(roles(*STAFF_MONEY))):
+    check_brand_access(user, brand)
+    d = date or today()
+    closed = await db.closings.find_one({"brand": brand, "date": d})
+    return {"figures": await day_figures(brand, d), "closing": clean(closed)}
+
+
+class ClosingIn(BaseModel):
+    brand: str
+    date: str = ""
+    counted_cash: float
+    denominations: dict = {}
+    upi_checked: bool = False
+    note: str = ""
+
+
+@app.post("/api/closing")
+async def close_day(body: ClosingIn, user=Depends(roles(*STAFF_MONEY))):
+    check_brand_access(user, body.brand)
+    d = body.date or today()
+    if d > today():
+        raise HTTPException(400, "You can't close a future day")
+    if await db.closings.find_one({"brand": body.brand, "date": d}):
+        raise HTTPException(400, "This day is already closed")
+    f = await day_figures(body.brand, d)
+    diff = round(body.counted_cash - f["expected_cash"], 2)
+    if abs(diff) >= 1 and not body.note:
+        raise HTTPException(400, f"Cash is {'short' if diff < 0 else 'over'} by ₹{abs(diff):,.0f} — add a note explaining it")
+    doc = {"id": new_id(), "brand": body.brand, "date": d, **{k: v for k, v in f.items() if k not in ("moves", "cash_expense_list")},
+           "counted_cash": round(body.counted_cash, 2), "difference": diff, "denominations": body.denominations,
+           "upi_checked": body.upi_checked, "note": body.note, "closed_by": user["name"], "closed_at": now()}
+    await db.closings.insert_one(doc)
+    return clean(doc)
+
+
+@app.delete("/api/closing/{cid}")
+async def reopen_day(cid: str, user=Depends(roles("owner"))):
+    c = await get_or_404("closings", cid)
+    later = await db.closings.find_one({"brand": c["brand"], "date": {"$gt": c["date"]}})
+    if later:
+        raise HTTPException(400, f"Reopen {later['date']} first — later days carry this day's cash forward")
+    await db.closings.delete_one({"id": cid})
+    return {"ok": True}
+
+
+@app.get("/api/closings")
+async def list_closings(brand: str = "", start: str = "", end: str = "", user=Depends(roles(*STAFF_MONEY))):
+    q: dict = {"brand": {"$in": brand_scope(user, brand)}}
+    if start or end:
+        q["date"] = date_range(start, end)
+    return await find_all("closings", q, sort=("date", -1), limit=120)

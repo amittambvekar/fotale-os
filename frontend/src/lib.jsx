@@ -142,3 +142,35 @@ export function useForm(initial) {
   })
   return [f, setF, bind]
 }
+
+// ---- WhatsApp billing ----
+// Opens WhatsApp with the bill summary and a link to the full bill (no login needed to view).
+export async function sendBillWhatsApp(o, b, mobileOverride) {
+  const mobile = mobileOverride || o.customer_mobile
+  if (!mobile) { toast('Add the customer\'s mobile number first', true); return false }
+  let token = o.share_token
+  if (!token) token = (await api(`/orders/${o.id}/share`)).token
+  const isQuote = o.stage === 'quoted'
+  const name = (o.customer_name || '').split(' ')[0]
+  const greet = name && name !== 'Walk-in' ? `Hello ${name}` : 'Hello'
+  const lines = (o.items || []).map((i) => `• ${i.name}${i.variant ? ' — ' + i.variant : ''} × ${i.qty}  ${inr(i.qty * i.price)}`).join('\n')
+  const upi = b?.upi_id
+  const money = isQuote
+    ? `*Total ${inr(o.total)}*`
+    : `*Total ${inr(o.total)}*  ·  Paid ${inr(o.paid)}${o.balance > 0 ? `  ·  *Balance ${inr(o.balance)}*` : ''}`
+  const text = [
+    `${greet}, thank you for choosing ${b?.name || 'us'}!`,
+    '',
+    `${isQuote ? 'Quotation' : 'Bill'} ${o.order_no} · ${fmtDate(o.order_date)}`,
+    lines,
+    '',
+    money,
+    o.balance > 0 && upi ? `Pay by UPI: ${upi}` : '',
+    '',
+    `View / download: ${window.location.origin}/b/${token}`,
+    '',
+    b?.tagline ? `${b.tagline} — ${b.name}` : `— ${b?.name || ''}`,
+  ].filter((x, i, a) => !(x === '' && a[i - 1] === '')).join('\n')
+  window.open(waLink(mobile, text), '_blank')
+  return true
+}
