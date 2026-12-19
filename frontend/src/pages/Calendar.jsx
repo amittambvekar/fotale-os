@@ -35,8 +35,8 @@ export default function Calendar() {
         const isToday = d === todayStr()
         if (!list.length && span > 7 && !isToday) return null
         return (
-          <div key={d} className="card" style={isToday ? { borderColor: 'var(--accent)' } : {}}>
-            <div className="row between"><strong>{new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}</strong>{isToday && <span className="pill accent">Today</span>}</div>
+          <div key={d} className="card" style={isToday ? { borderColor: 'var(--gold)', boxShadow: 'inset 4px 0 0 var(--gold)' } : {}}>
+            <div className="row between"><strong>{new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}</strong>{isToday && <span className="pill gold">Today</span>}</div>
             {list.length === 0 ? <div className="small muted" style={{ paddingTop: 6 }}>Free</div> :
               list.map((b) => (
                 <div key={b.id} className="list-item">

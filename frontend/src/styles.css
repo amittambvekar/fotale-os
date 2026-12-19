@@ -4,13 +4,19 @@
    Layouts: phone ≤ 640 · tablet 641–1100 · desktop > 1100
    ========================================================= */
 :root {
-  --ivory: #F5F0E7;
-  --ink: #2A2C20;
-  --accent: #494D35;
-  --accent-soft: #E4E5D8;
-  --stone: #6F6F6F;
-  --line: #E4DED2;
-  --white: #FFFFFF;
+  /* delumé palette */
+  --accent: #4D5336;       /* Signature Olive — primary buttons, logo, active navigation */
+  --ivory: #FAF6EE;        /* Warm Ivory — app background */
+  --white: #FFFFFF;        /* Pure Linen — cards, forms, galleries */
+  --beige: #E8DFD2;        /* Cashmere Beige — secondary backgrounds and borders */
+  --gold: #BFA06B;         /* Champagne Gold — premium accents and details */
+  --rose: #BB8B78;         /* Dusty Rose — maternity campaigns and highlights */
+  --ink: #303229;          /* Soft Charcoal — primary text and headings */
+  --line: var(--beige);
+  --accent-soft: #EFE9DF;  /* lighter beige for selected states */
+  --gold-soft: #F4ECDD;
+  --rose-soft: #F4E9E4;
+  --stone: #74736C;
   --good: #4F7A5A;
   --good-bg: #E6EFE7;
   --warn: #A07A2C;
@@ -30,7 +36,7 @@ html, body { margin: 0; background: var(--ivory); color: var(--ink); font-family
 body { font-feature-settings: 'tnum' 1; }  /* figures line up in columns */
 a { color: inherit; }
 a.small, .card a.small { text-decoration: none; }
-h1, h2, h3 { font-family: var(--sans); font-weight: 700; margin: 0 0 12px; color: var(--accent); letter-spacing: -0.3px; line-height: 1.2; }
+h1, h2, h3 { font-family: var(--sans); font-weight: 700; margin: 0 0 12px; color: var(--ink); letter-spacing: -0.3px; line-height: 1.2; }
 h1 { font-size: 26px; }
 h2 { font-size: 19px; }
 h3 { font-size: 15.5px; font-weight: 650; }
@@ -45,7 +51,7 @@ img { max-width: 100%; }
 .brand-tag { font-family: var(--display); font-style: italic; color: var(--stone); font-size: 13px; padding: 2px 10px 16px; }
 .nav a { display: block; padding: 9px 12px; border-radius: 10px; text-decoration: none; color: var(--ink); margin-bottom: 2px; font-size: 14.5px; }
 .nav a:hover { background: var(--ivory); }
-.nav a.active { background: var(--accent-soft); font-weight: 600; }
+.nav a.active { background: var(--accent); color: var(--white); font-weight: 600; }
 .nav .section { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--stone); padding: 16px 12px 6px; }
 .main { flex: 1; min-width: 0; padding: var(--pad) var(--pad) 100px; }
 .main > * { max-width: 1320px; margin-left: auto; margin-right: auto; }
@@ -62,7 +68,7 @@ img { max-width: 100%; }
 .stat { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
 .stat .label { font-size: 11px; letter-spacing: 1.1px; text-transform: uppercase; color: var(--stone); font-weight: 600; }
 .stat .value { font-size: 24px; font-weight: 700; margin-top: 6px; letter-spacing: -0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stat.accent { border-color: var(--accent); background: #FBF8F2; }
+.stat.accent { border-color: var(--gold); background: var(--white); box-shadow: inset 4px 0 0 var(--gold); }
 
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .between { justify-content: space-between; }
@@ -104,7 +110,10 @@ table.t td.num, table.t th.num { text-align: right; white-space: nowrap; }
 .pill.good { background: var(--good-bg); color: var(--good); border-color: transparent; }
 .pill.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
 .pill.bad { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
-.pill.accent { background: var(--accent-soft); border-color: transparent; }
+.pill.accent { background: var(--beige); border-color: transparent; color: var(--ink); }
+.pill.gold { background: var(--gold-soft); color: #8A6F3E; border-color: transparent; }
+.pill.rose { background: var(--rose-soft); color: #8E5E4C; border-color: transparent; }
+.highlight { background: var(--rose-soft); border-color: transparent; }
 
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 12px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .tabs::-webkit-scrollbar { display: none; }
@@ -113,12 +122,12 @@ table.t td.num, table.t th.num { text-align: right; white-space: nowrap; }
 
 .stages { display: flex; gap: 4px; overflow-x: auto; padding: 4px 0 8px; scrollbar-width: thin; }
 .stages .s { flex: 0 0 auto; font-size: 12px; font-weight: 600; padding: 7px 11px; border-radius: 8px; background: var(--ivory); border: 1px solid var(--line); color: var(--stone); cursor: pointer; }
-.stages .s.done { background: var(--accent-soft); color: var(--ink); border-color: transparent; }
+.stages .s.done { background: var(--beige); color: var(--ink); border-color: transparent; }
 .stages .s.cur { background: var(--accent); color: var(--white); border-color: var(--accent); }
 
 .quick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .quick button { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 12px; font: inherit; cursor: pointer; text-align: left; color: var(--ink); }
-.quick button:hover { border-color: var(--accent); }
+.quick button:hover { border-color: var(--gold); }
 .quick button:active { transform: scale(0.98); }
 .quick button .p { font-size: 19px; font-weight: 700; margin-top: 4px; }
 
@@ -134,7 +143,7 @@ table.t td.num, table.t th.num { text-align: right; white-space: nowrap; }
 .login .tag { font-family: var(--display); font-style: italic; color: var(--stone); margin-bottom: 28px; }
 
 .bar { height: 8px; background: var(--ivory); border-radius: 4px; overflow: hidden; }
-.bar > div { height: 100%; background: var(--accent); }
+.bar > div { height: 100%; background: var(--gold); }
 
 .menu { position: absolute; right: 0; top: 100%; margin-top: 4px; background: var(--white); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,0.1); z-index: 31; min-width: 220px; padding: 4px; }
 .menu-item { display: block; width: 100%; text-align: left; border: 0; background: transparent; font: inherit; font-size: 14px; padding: 10px 12px; border-radius: 8px; cursor: pointer; color: var(--ink); }
@@ -146,7 +155,7 @@ table.t td.num, table.t th.num { text-align: right; white-space: nowrap; }
 .switcher::-webkit-scrollbar { display: none; }
 .switcher button { border: 0; background: transparent; font: inherit; font-size: 12.5px; font-weight: 600; padding: 6px 12px; border-radius: 999px; cursor: pointer; color: var(--stone); white-space: nowrap; }
 .switcher button.on { background: var(--accent); color: var(--white); }
-.pill.brand-delume { background: #E4E5D8; color: #494D35; border-color: transparent; }
+.pill.brand-delume { background: var(--beige); color: #4D5336; border-color: transparent; }
 .pill.brand-photoplus { background: #E2E8EF; color: #23374D; border-color: transparent; }
 /* Photoplus working theme: deep blue on clean white, until its logo sets the final colours */
 html[data-brand="photoplus"] {
@@ -156,7 +165,8 @@ html[data-brand="photoplus"] {
   --ink: #1E2630;
   --line: #DFE4EA;
 }
-html[data-brand="photoplus"] .stat.accent { background: #F7F9FB; }
+html[data-brand="photoplus"] .stat.accent { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+html[data-brand="photoplus"] .bar > div { background: var(--accent); }
 
 /* ---------- invoice / public bill ---------- */
 .print { background: var(--white); max-width: 820px; margin: 0 auto; padding: 36px; }

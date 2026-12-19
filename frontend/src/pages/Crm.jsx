@@ -27,7 +27,7 @@ export function Enquiries() {
           list.map((e) => (
             <div key={e.id} className="list-item">
               <div className="grow" style={{ cursor: 'pointer' }} onClick={() => setEdit(e)}>
-                <div className="title">{e.name} <span className="pill">{ESTATUS.find((s) => s[0] === e.status)?.[1]}</span><BrandPill id={e.brand} />{e.referred_by_brand && e.referred_by_brand !== e.brand ? <span className="pill accent" style={{ marginLeft: 6 }}>Lead from Photoplus</span> : null}</div>
+                <div className="title">{e.name} <span className="pill">{ESTATUS.find((s) => s[0] === e.status)?.[1]}</span><BrandPill id={e.brand} />{e.referred_by_brand && e.referred_by_brand !== e.brand ? <span className="pill rose" style={{ marginLeft: 6 }}>Lead from Photoplus</span> : null}</div>
                 <div className="small muted">{[e.interest, e.source, e.mobile, e.event_date && 'Event ' + fmtDate(e.event_date), e.follow_up_date && 'Follow up ' + fmtDate(e.follow_up_date)].filter(Boolean).join(' · ')}</div>
               </div>
               {e.mobile && <a className="btn ghost sm" target="_blank" href={waLink(e.mobile, `Hello ${e.name.split(' ')[0]}, thank you for your enquiry with delumé! `)}>WhatsApp</a>}

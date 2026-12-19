@@ -101,7 +101,7 @@ function CounterInner() {
           <Field label={`Discount (₹) · limit ${b.discount_limit_pct}%`}><input type="number" value={discount} onChange={(e) => setDiscount(e.target.value)} /></Field>
         </div>
         {b.id !== 'delume' && studio && (
-          <div className="card" style={{ background: 'var(--accent-soft)', border: 0 }}>
+          <div className="card highlight">
             <label className="check-row" style={{ fontWeight: 600 }}>
               <input type="checkbox" checked={lead.on} onChange={(e) => setLead({ ...lead, on: e.target.checked })} />
               <span>Interested in a delumé shoot? Send the lead to the studio</span>
