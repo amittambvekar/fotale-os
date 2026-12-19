@@ -4,14 +4,14 @@ export const AuthCtx = createContext(null)
 export const useAuth = () => useContext(AuthCtx)
 
 export async function api(path, opts = {}) {
-  const token = localStorage.getItem('fotale_token')
+  const token = localStorage.getItem('delume_token')
   const res = await fetch('/api' + path, {
     method: opts.method || 'GET',
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   })
   if (res.status === 401 && path !== '/auth/login') {
-    localStorage.removeItem('fotale_token')
+    localStorage.removeItem('delume_token')
     window.location.href = '/login'
     return
   }
@@ -48,7 +48,7 @@ export const fmtDate = (d) => {
   return dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export const VERTICALS = ['Fotale Studios', 'Fotale Weddings', 'Fotale Films', 'Fotale Commercial', 'Fotale Creative']
+export const VERTICALS = ['delumé Studios', 'delumé Weddings', 'delumé Films', 'delumé Commercial', 'delumé Creative']
 export const SOURCES = ['Walk-in', 'Instagram', 'WhatsApp', 'Google', 'Referral', 'Facebook', 'Repeat customer', 'Other']
 export const MODES = ['cash', 'upi', 'card', 'bank']
 export const STAGES = [
@@ -61,7 +61,7 @@ export const stagePill = (s) => {
   if (['delivered', 'closed'].includes(s)) return 'pill good'
   if (s === 'cancelled') return 'pill bad'
   if (s === 'quoted') return 'pill'
-  return 'pill gold'
+  return 'pill accent'
 }
 
 // price for a catalog variant: urgent rate, quantity slabs, else base price

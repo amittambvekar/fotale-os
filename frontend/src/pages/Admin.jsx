@@ -35,7 +35,7 @@ export function Catalog() {
 }
 
 function CatalogModal({ c, cats, onClose, onDone }) {
-  const [f, setF] = useState({ name: '', category: cats[0] || '', line_type: 'product', vertical: 'Fotale Studios', unit: 'piece', price_type: 'fixed', active: true, variants: [{ name: 'Standard', price: 0 }], ...c })
+  const [f, setF] = useState({ name: '', category: cats[0] || '', line_type: 'product', vertical: 'delumé Studios', unit: 'piece', price_type: 'fixed', active: true, variants: [{ name: 'Standard', price: 0 }], ...c })
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   const setV = (i, k, val) => setF({ ...f, variants: f.variants.map((v, j) => (j === i ? { ...v, [k]: val } : v)) })
   const save = async () => {
@@ -170,7 +170,7 @@ export function More() {
         {links.map(([to, l]) => <Link key={to} to={to} className="list-item"><div className="grow">{l}</div><span className="muted">›</span></Link>)}
         <a href="#" className="list-item" onClick={(e) => { e.preventDefault(); logout() }}><div className="grow">Sign out</div></a>
       </div>
-      <p className="small muted" style={{ textAlign: 'center', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>Every picture has a tale.</p>
+      <p className="small muted" style={{ textAlign: 'center', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>Life, painted in light.</p>
     </div>
   )
 }

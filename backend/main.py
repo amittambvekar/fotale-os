@@ -1,4 +1,4 @@
-"""Fotale OS API — FastAPI + MongoDB."""
+"""delumé OS API — FastAPI + MongoDB."""
 import os
 import re
 import uuid
@@ -16,13 +16,13 @@ from pydantic import BaseModel, Field
 from seed import DEFAULT_SETTINGS, EXPENSE_CATEGORIES, catalog
 
 MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
-DB_NAME = os.environ.get("DB_NAME", "fotale")
+DB_NAME = os.environ.get("DB_NAME", "delume")
 JWT_SECRET = os.environ.get("JWT_SECRET", "change-me")
 OWNER_MOBILE = os.environ.get("OWNER_MOBILE", "9999999999")
-OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "fotale123")
+OWNER_PASSWORD = os.environ.get("OWNER_PASSWORD", "delume123")
 OWNER_NAME = os.environ.get("OWNER_NAME", "Owner")
 
-app = FastAPI(title="Fotale OS API")
+app = FastAPI(title="delumé OS API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 client: Any = None
@@ -155,7 +155,7 @@ async def seed_db():
 async def next_order_no():
     c = await db.counters.find_one_and_update({"id": "order"}, {"$inc": {"seq": 1}}, return_document=True)
     seq = c["seq"] if c else 1
-    return f"FT-{seq:04d}"
+    return f"DL-{seq:04d}"
 
 
 @app.get("/api/health")
@@ -265,7 +265,7 @@ class CatalogIn(BaseModel):
     name: str
     category: str
     line_type: str = "product"
-    vertical: str = "Fotale Studios"
+    vertical: str = "delumé Studios"
     unit: str = "piece"
     price_type: str = "fixed"
     variants: List[Variant]
@@ -346,7 +346,7 @@ class EnquiryIn(BaseModel):
     mobile: str = ""
     source: str = ""
     interest: str = ""
-    vertical: str = "Fotale Studios"
+    vertical: str = "delumé Studios"
     event_date: str = ""
     budget: float = 0
     status: str = "new"
@@ -403,7 +403,7 @@ class OrderItem(BaseModel):
 
 class OrderIn(BaseModel):
     customer_id: str
-    vertical: str = "Fotale Studios"
+    vertical: str = "delumé Studios"
     items: List[OrderItem]
     discount: float = 0
     event_date: str = ""
@@ -631,7 +631,7 @@ class ExpenseIn(BaseModel):
     mode: str = "cash"
     vendor: str = ""
     order_id: str = ""
-    vertical: str = "Fotale Studios"
+    vertical: str = "delumé Studios"
     note: str = ""
 
 
@@ -722,7 +722,7 @@ async def pnl_data(start, end):
             amt = i.get("amount", 0) * ratio / gst_factor
             by_type[i.get("line_type", "product")] = by_type.get(i.get("line_type", "product"), 0) + amt
             by_category[i.get("category") or "Other"] = by_category.get(i.get("category") or "Other", 0) + amt
-        by_vertical[o.get("vertical", "Fotale Studios")] = by_vertical.get(o.get("vertical", "Fotale Studios"), 0) \
+        by_vertical[o.get("vertical", "delumé Studios")] = by_vertical.get(o.get("vertical", "delumé Studios"), 0) \
             + o["total"] / gst_factor
     direct = [e for e in expenses if e.get("group") == "direct"]
     operating = [e for e in expenses if e.get("group") != "direct"]

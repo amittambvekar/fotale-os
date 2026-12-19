@@ -14,7 +14,7 @@ services:
       - mongo
     environment:
       MONGO_URL: mongodb://mongo:27017
-      DB_NAME: fotale
+      DB_NAME: delume
       JWT_SECRET: ${JWT_SECRET}
       OWNER_NAME: ${OWNER_NAME:-Amit}
       OWNER_MOBILE: ${OWNER_MOBILE}
@@ -26,7 +26,7 @@ services:
     image: mongo:7
     restart: unless-stopped
     volumes:
-      - fotale-mongo:/data/db
+      - delume-mongo:/data/db
 
 volumes:
-  fotale-mongo:
+  delume-mongo:

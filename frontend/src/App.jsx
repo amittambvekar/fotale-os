@@ -21,7 +21,7 @@ function Login({ onLogin }) {
     setBusy(true)
     try {
       const r = await api('/auth/login', { method: 'POST', body: { mobile, password } })
-      localStorage.setItem('fotale_token', r.token)
+      localStorage.setItem('delume_token', r.token)
       onLogin(r.user)
     } catch (err) { toast(err.message, true) }
     setBusy(false)
@@ -29,8 +29,9 @@ function Login({ onLogin }) {
   return (
     <div className="login">
       <form className="box" onSubmit={submit}>
-        <div className="logo">fotale<span className="dot">.</span></div>
-        <div className="tag">Every picture has a tale.</div>
+        <div className="logo">delumé<span className="dot">.</span></div>
+        <div className="label-caps" style={{ letterSpacing: 4, marginTop: -4 }}>Photography</div>
+        <div className="tag">Life, painted in light.</div>
         <div className="card" style={{ textAlign: 'left' }}>
           <label className="f"><span>Mobile number</span><input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="numeric" autoFocus /></label>
           <label className="f"><span>Password</span><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
@@ -56,8 +57,8 @@ function Shell({ user, logout, children }) {
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="brand">fotale<span className="dot">.</span></div>
-        <div className="brand-tag">Every picture has a tale.</div>
+        <div className="brand">delumé<span className="dot">.</span></div>
+        <div className="brand-tag">Life, painted in light.</div>
         <nav className="nav">
           {side.map(([to, l]) => <NavLink key={to} to={to} end={to === '/'}>{l}</NavLink>)}
           <div className="section">{user.name} · {user.role}</div>
@@ -65,7 +66,7 @@ function Shell({ user, logout, children }) {
         </nav>
       </aside>
       <header className="topbar">
-        <div className="brand">fotale<span className="dot">.</span></div>
+        <div className="brand">delumé<span className="dot">.</span></div>
         <span className="small muted">{user.name}</span>
       </header>
       <main className="main">{children}</main>
@@ -81,10 +82,10 @@ export default function App() {
   const nav = useNavigate()
   const loc = useLocation()
   useEffect(() => {
-    if (!localStorage.getItem('fotale_token')) { setUser(null); return }
+    if (!localStorage.getItem('delume_token')) { setUser(null); return }
     api('/auth/me').then(setUser).catch(() => setUser(null))
   }, [])
-  const logout = () => { localStorage.removeItem('fotale_token'); setUser(null); nav('/login') }
+  const logout = () => { localStorage.removeItem('delume_token'); setUser(null); nav('/login') }
 
   if (user === undefined) return <div className="empty">Loading…</div>
   if (!user) return <><Routes><Route path="*" element={<Login onLogin={(u) => { setUser(u); nav('/') }} />} /></Routes><Toaster /></>

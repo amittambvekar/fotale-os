@@ -26,7 +26,7 @@ export function Expenses() {
           list.map((x) => (
             <div key={x.id} className="list-item">
               <div className="grow">
-                <div className="title">{x.category} <span className={'pill' + (x.group === 'direct' ? ' gold' : '')}>{x.group === 'direct' ? 'Direct' : 'Operating'}</span></div>
+                <div className="title">{x.category} <span className={'pill' + (x.group === 'direct' ? ' accent' : '')}>{x.group === 'direct' ? 'Direct' : 'Operating'}</span></div>
                 <div className="small muted">{[fmtDate(x.date), x.vendor, x.mode?.toUpperCase(), x.note].filter(Boolean).join(' · ')}{x.order_id ? <> · <Link to={'/orders/' + x.order_id}>order</Link></> : ''}</div>
               </div>
               <strong>{inr(x.amount)}</strong>
@@ -42,7 +42,7 @@ export function Expenses() {
 function ExpenseModal({ onClose, onDone }) {
   const [cats] = useApi('/expense-categories')
   const [orders] = useApi('/orders?stage=active')
-  const [f, setF] = useState({ date: todayStr(), category: '', amount: '', mode: 'cash', vendor: '', order_id: '', vertical: 'Fotale Studios', note: '' })
+  const [f, setF] = useState({ date: todayStr(), category: '', amount: '', mode: 'cash', vendor: '', order_id: '', vertical: 'delumé Studios', note: '' })
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   const save = async () => {
     if (!f.category || !f.amount) return toast('Choose category and amount', true)

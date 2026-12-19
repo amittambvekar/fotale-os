@@ -77,7 +77,7 @@ export function ItemPicker({ catalog, onAdd, compact }) {
           <div className="row between">
             {variant?.urgent_price ? <label className="row small"><input type="checkbox" checked={urgent} onChange={(e) => setUrgent(e.target.checked)} /> Urgent ({inr(variant.urgent_price)})</label> : <span />}
             {variant?.slabs?.length ? <span className="small muted">{variant.slabs.map((s) => `${s.min_qty}+ @ ${inr(s.price)}`).join(', ')}</span> : null}
-            <button type="button" className="btn gold" onClick={add} disabled={!price && price !== 0}>Add · {inr(price * qty)}</button>
+            <button type="button" className="btn accent" onClick={add} disabled={!price && price !== 0}>Add · {inr(price * qty)}</button>
           </div>
           {!variant?.price && !urgent ? <div className="small muted">Price not set in catalog — type the rate.</div> : null}
         </>
@@ -141,7 +141,7 @@ export function OrderForm() {
   const [catalog] = useApi('/catalog')
   const [customer, setCustomer] = useState(null)
   const [items, setItems] = useState([])
-  const [f, setF] = useState({ vertical: 'Fotale Studios', discount: 0, event_date: '', due_date: '', notes: '' })
+  const [f, setF] = useState({ vertical: 'delumé Studios', discount: 0, event_date: '', due_date: '', notes: '' })
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (id) api('/orders/' + id).then((o) => {
@@ -214,10 +214,10 @@ export function OrderDetail() {
   const msg = (kind) => {
     const name = o.customer_name.split(' ')[0]
     const t = {
-      quote: `Hello ${name}, thank you for choosing Fotale! Your quote ${o.order_no} is ${inr(o.total)}. To confirm your booking, an advance of ${inr(o.total * (settings?.advance_pct || 30) / 100)} is needed.${settings?.upi_id ? ' UPI: ' + settings.upi_id : ''}\n\nEvery picture has a tale. — Fotale`,
-      ready: `Hello ${name}, your order ${o.order_no} is ready! ${o.balance > 0 ? `Balance due: ${inr(o.balance)}.${settings?.upi_id ? ' UPI: ' + settings.upi_id : ''}` : ''}\n\nEvery picture has a tale. — Fotale`,
-      reminder: `Hello ${name}, a gentle reminder that ${inr(o.balance)} is pending for order ${o.order_no}.${settings?.upi_id ? ' UPI: ' + settings.upi_id : ''} Thank you! — Fotale`,
-      thanks: `Hello ${name}, thank you for letting Fotale tell your tale! We'd love a Google review and a tag on Instagram. — Fotale`,
+      quote: `Hello ${name}, thank you for choosing delumé! Your quote ${o.order_no} is ${inr(o.total)}. To confirm your booking, an advance of ${inr(o.total * (settings?.advance_pct || 30) / 100)} is needed.${settings?.upi_id ? ' UPI: ' + settings.upi_id : ''}\n\nLife, painted in light. — delumé`,
+      ready: `Hello ${name}, your order ${o.order_no} is ready! ${o.balance > 0 ? `Balance due: ${inr(o.balance)}.${settings?.upi_id ? ' UPI: ' + settings.upi_id : ''}` : ''}\n\nLife, painted in light. — delumé`,
+      reminder: `Hello ${name}, a gentle reminder that ${inr(o.balance)} is pending for order ${o.order_no}.${settings?.upi_id ? ' UPI: ' + settings.upi_id : ''} Thank you! — delumé`,
+      thanks: `Hello ${name}, thank you for choosing delumé! We'd love a Google review and a tag on Instagram. — delumé`,
     }[kind]
     window.open(waLink(o.customer_mobile, t), '_blank')
   }
@@ -258,7 +258,7 @@ export function OrderDetail() {
 
       {money && (
         <div className="card">
-          <div className="row between"><h3>Payments</h3><button className="btn gold sm" onClick={() => setModal('pay')}>+ Receive payment</button></div>
+          <div className="row between"><h3>Payments</h3><button className="btn accent sm" onClick={() => setModal('pay')}>+ Receive payment</button></div>
           {o.payments.length === 0 ? <div className="empty">No payments yet</div> :
             o.payments.map((p) => (
               <div key={p.id} className="list-item">
@@ -274,7 +274,7 @@ export function OrderDetail() {
         {o.bookings.length === 0 ? <div className="empty">No shoot booked</div> :
           o.bookings.map((b) => (
             <div key={b.id} className="list-item">
-              <div className="pill gold">{fmtDate(b.date)}</div>
+              <div className="pill accent">{fmtDate(b.date)}</div>
               <div className="grow"><div className="title">{b.start}–{b.end} · {b.location}</div>
                 <div className="small muted">{(b.crew || []).map((c) => users?.find((u) => u.id === c)?.name).filter(Boolean).join(', ') || 'No crew assigned'}</div></div>
             </div>

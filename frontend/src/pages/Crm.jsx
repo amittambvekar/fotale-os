@@ -29,8 +29,8 @@ export function Enquiries() {
                 <div className="title">{e.name} <span className="pill">{ESTATUS.find((s) => s[0] === e.status)?.[1]}</span></div>
                 <div className="small muted">{[e.interest, e.source, e.mobile, e.event_date && 'Event ' + fmtDate(e.event_date), e.follow_up_date && 'Follow up ' + fmtDate(e.follow_up_date)].filter(Boolean).join(' · ')}</div>
               </div>
-              {e.mobile && <a className="btn ghost sm" target="_blank" href={waLink(e.mobile, `Hello ${e.name.split(' ')[0]}, thank you for your enquiry with Fotale! `)}>WhatsApp</a>}
-              {!['converted', 'lost'].includes(e.status) && <button className="btn gold sm" onClick={() => convert(e)}>Convert</button>}
+              {e.mobile && <a className="btn ghost sm" target="_blank" href={waLink(e.mobile, `Hello ${e.name.split(' ')[0]}, thank you for your enquiry with delumé! `)}>WhatsApp</a>}
+              {!['converted', 'lost'].includes(e.status) && <button className="btn accent sm" onClick={() => convert(e)}>Convert</button>}
             </div>
           ))}
       </div>
@@ -40,7 +40,7 @@ export function Enquiries() {
 }
 
 function EnquiryModal({ e, onClose, onDone }) {
-  const [f, setF] = useState({ name: '', mobile: '', source: 'Instagram', interest: 'Newborn', vertical: 'Fotale Studios', event_date: '', budget: 0, status: 'new', follow_up_date: '', notes: '', lost_reason: '', ...e })
+  const [f, setF] = useState({ name: '', mobile: '', source: 'Instagram', interest: 'Newborn', vertical: 'delumé Studios', event_date: '', budget: 0, status: 'new', follow_up_date: '', notes: '', lost_reason: '', ...e })
   const set = (k) => (ev) => setF({ ...f, [k]: ev.target.value })
   const save = async () => {
     if (!f.name) return toast('Enter a name', true)

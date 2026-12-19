@@ -1,8 +1,8 @@
-# Fotale OS
+# delumé OS
 
-Studio management app for **Fotale** — *Every picture has a tale.*
+Studio management app for **delumé** — *Life, painted in light.*
 
-Quotes, orders with stages, shoot calendar, counter sales, payments, expenses and a monthly P&L, for Fotale Studios, Weddings, Films, Commercial and Creative.
+Quotes, orders with stages, shoot calendar, counter sales, payments, expenses and a monthly P&L, for delumé Studios, Weddings, Films, Commercial and Creative.
 
 ## Stack
 - `frontend/` — React + Vite, served by nginx (proxies `/api` to the backend)
@@ -12,7 +12,7 @@ Quotes, orders with stages, shoot calendar, counter sales, payments, expenses an
 ## Deploy on Coolify
 1. New resource → Docker Compose → this repository, branch `main`.
 2. Environment variables: `JWT_SECRET`, `OWNER_NAME`, `OWNER_MOBILE`, `OWNER_PASSWORD` (see `.env.example`).
-3. Domain on the **frontend** service: `https://app.fotale.in` (port 80).
+3. Domain on the **frontend** service: `https://app.folate.tech` (port 80).
 4. Deploy. The owner account and the catalog (from the rate card) are created on first start.
 
 Log in with `OWNER_MOBILE` / `OWNER_PASSWORD`, then change the password in Settings.

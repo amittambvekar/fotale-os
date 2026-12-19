@@ -34,12 +34,12 @@ export default function Calendar() {
         const isToday = d === todayStr()
         if (!list.length && span > 7 && !isToday) return null
         return (
-          <div key={d} className="card" style={isToday ? { borderColor: 'var(--gold)' } : {}}>
-            <div className="row between"><strong>{new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}</strong>{isToday && <span className="pill gold">Today</span>}</div>
+          <div key={d} className="card" style={isToday ? { borderColor: 'var(--accent)' } : {}}>
+            <div className="row between"><strong>{new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}</strong>{isToday && <span className="pill accent">Today</span>}</div>
             {list.length === 0 ? <div className="small muted" style={{ paddingTop: 6 }}>Free</div> :
               list.map((b) => (
                 <div key={b.id} className="list-item">
-                  <div className="pill gold">{b.start}–{b.end}</div>
+                  <div className="pill accent">{b.start}–{b.end}</div>
                   <div className="grow">
                     <div className="title">{b.order_id ? <Link to={'/orders/' + b.order_id}>{b.title}</Link> : b.title || 'Blocked'}</div>
                     <div className="small muted">{b.location}{crewName(b.crew) ? ' · ' + crewName(b.crew) : ''}{b.notes ? ' · ' + b.notes : ''}</div>

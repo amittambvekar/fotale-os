@@ -42,7 +42,7 @@ export default function Counter() {
         customer = found.find((c) => c.name === 'Walk-in customer' && !c.mobile) ||
           await api('/customers', { method: 'POST', body: { name: 'Walk-in customer', source: 'Walk-in' } })
       }
-      const o = await api('/orders', { method: 'POST', body: { customer_id: customer.id, items, discount: Number(discount || 0), counter: true, payment_mode: mode, vertical: 'Fotale Studios' } })
+      const o = await api('/orders', { method: 'POST', body: { customer_id: customer.id, items, discount: Number(discount || 0), counter: true, payment_mode: mode, vertical: 'delumé Studios' } })
       toast(`Paid ${inr(total)} · ${o.order_no}`)
       setItems([]); setCust({ name: '', mobile: '' }); setDiscount(0)
       if (window.confirm('Sale saved. Print bill?')) window.open('/print/' + o.id + '?type=invoice', '_blank')
@@ -78,7 +78,7 @@ export default function Counter() {
         </div>
         <div className="row between">
           <div style={{ fontFamily: 'var(--serif)', fontSize: 28 }}>{inr(total)}</div>
-          <button className="btn gold" onClick={checkout} disabled={busy || !items.length}>{busy ? 'Saving…' : 'Take payment & close'}</button>
+          <button className="btn accent" onClick={checkout} disabled={busy || !items.length}>{busy ? 'Saving…' : 'Take payment & close'}</button>
         </div>
       </div>
     </div>

@@ -1,10 +1,10 @@
-"""Initial catalog for Fotale, built from the rate card and product list.
+"""Initial catalog for delumé, built from the rate card and product list.
 
 Price 0 means "price not set yet": staff can still type a price on the order line.
 """
 
 STUDIOS, WEDDINGS, FILMS, COMMERCIAL, CREATIVE = (
-    "Fotale Studios", "Fotale Weddings", "Fotale Films", "Fotale Commercial", "Fotale Creative",
+    "delumé Studios", "delumé Weddings", "delumé Films", "delumé Commercial", "delumé Creative",
 )
 
 ID_SETS = [{"name": "8 photos", "price": 100}, {"name": "16 photos", "price": 150}, {"name": "24 photos", "price": 200}]
@@ -105,8 +105,8 @@ EXPENSE_CATEGORIES = [
 ]
 
 DEFAULT_SETTINGS = {
-    "business_name": "Fotale",
-    "tagline": "Every picture has a tale.",
+    "business_name": "delumé",
+    "tagline": "Life, painted in light.",
     "address": "Karad, Maharashtra",
     "phone": "",
     "gstin": "",

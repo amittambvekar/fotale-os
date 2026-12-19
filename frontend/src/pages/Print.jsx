@@ -18,7 +18,7 @@ export default function PrintOrder() {
       <div className="print">
         <div className="head">
           <div>
-            <div style={{ fontFamily: 'var(--serif)', fontSize: 40, fontWeight: 600, lineHeight: 1 }}>fotale<span style={{ color: 'var(--gold)' }}>.</span></div>
+            <div style={{ fontFamily: 'var(--serif)', fontSize: 40, fontWeight: 600, lineHeight: 1 }}>delumé<span style={{ color: 'var(--accent)' }}>.</span></div>
             <div style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', color: 'var(--stone)', marginTop: 4 }}>{s.tagline}</div>
             <div className="small muted" style={{ marginTop: 8 }}>{s.address}{s.phone ? ' · ' + s.phone : ''}{s.gst_registered && s.gstin ? <><br />GSTIN {s.gstin}</> : ''}</div>
           </div>
@@ -53,7 +53,7 @@ export default function PrintOrder() {
         </div>
         {s.upi_id && <p className="small" style={{ marginTop: 20 }}>Pay by UPI: <strong>{s.upi_id}</strong></p>}
         {o.notes && <p className="small muted">{o.notes}</p>}
-        <p className="small muted" style={{ marginTop: 30, textAlign: 'center', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>Thank you for letting us tell your tale.</p>
+        <p className="small muted" style={{ marginTop: 30, textAlign: 'center', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>Thank you for letting us paint your moments in light.</p>
       </div>
     </div>
   )

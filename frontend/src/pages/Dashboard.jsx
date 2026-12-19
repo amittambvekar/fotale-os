@@ -28,7 +28,7 @@ export default function Dashboard() {
           {d.today_bookings.length === 0 ? <div className="empty">No shoots today</div> :
             d.today_bookings.map((b) => (
               <Link key={b.id} to={b.order_id ? '/orders/' + b.order_id : '/calendar'} className="list-item">
-                <div className="pill gold">{b.start}</div>
+                <div className="pill accent">{b.start}</div>
                 <div className="grow"><div className="title">{b.title || 'Shoot'}</div><div className="small muted">{b.location}</div></div>
               </Link>
             ))}
